@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { BottomNav, type NavTab } from './components/clay/BottomNav';
 import { GooeyNotification } from './components/clay/GooeyNotification';
@@ -33,7 +33,7 @@ const PageSkeleton: React.FC = () => (
 );
 
 const InvoraShell: React.FC = () => {
-  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme } = useInvora();
+  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme, notify } = useInvora();
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
@@ -42,6 +42,145 @@ const InvoraShell: React.FC = () => {
   const [txPresetType, setTxPresetType] = useState<Exclude<TxType, 'UNDO'>>('IN');
   const [txPresetMaterialId, setTxPresetMaterialId] = useState<string>('');
   const [labelPresetMaterialId, setLabelPresetMaterialId] = useState<string>('');
+
+  const lastBackAttemptRef = useRef<number>(0);
+
+  const pushNavState = useCallback(
+    (next: { tab: NavTab; materialId?: string | null; rackId?: string | null; scanner?: boolean }) => {
+      if (typeof window === 'undefined') return;
+      window.history.pushState(
+        {
+          invoraNav: true,
+          tab: next.tab,
+          materialId: next.materialId ?? null,
+          rackId: next.rackId ?? null,
+          scanner: Boolean(next.scanner),
+        },
+        ''
+      );
+    },
+    []
+  );
+
+  const navigateTab = useCallback(
+    (nextTab: NavTab) => {
+      setScannerOpen(false);
+      setActiveMaterialId(null);
+      setActiveRackId(null);
+      if (nextTab !== activeTab) {
+        setActiveTab(nextTab);
+        pushNavState({ tab: nextTab });
+      }
+    },
+    [activeTab, pushNavState]
+  );
+
+  const openScanner = useCallback(() => {
+    setScannerOpen(true);
+    pushNavState({ tab: activeTab, materialId: activeMaterialId, rackId: activeRackId, scanner: true });
+  }, [activeMaterialId, activeRackId, activeTab, pushNavState]);
+
+  const closeScanner = useCallback(() => {
+    setScannerOpen(false);
+    if (window.history.state?.scanner) {
+      window.history.back();
+    }
+  }, []);
+
+  const openMaterial = useCallback(
+    (id: string) => {
+      setScannerOpen(false);
+      setActiveRackId(null);
+      setActiveMaterialId(id);
+      pushNavState({ tab: activeTab, materialId: id });
+    },
+    [activeTab, pushNavState]
+  );
+
+  const closeMaterial = useCallback(() => {
+    setActiveMaterialId(null);
+    if (window.history.state?.materialId) {
+      window.history.back();
+    }
+  }, []);
+
+  const openRack = useCallback(
+    (id: string) => {
+      setScannerOpen(false);
+      setActiveMaterialId(null);
+      setActiveRackId(id);
+      pushNavState({ tab: activeTab, rackId: id });
+    },
+    [activeTab, pushNavState]
+  );
+
+  const closeRack = useCallback(() => {
+    setActiveRackId(null);
+    if (window.history.state?.rackId) {
+      window.history.back();
+    }
+  }, []);
+
+  // Inisialisasi & listener tombol Kembali (Back) pada ponsel / PWA
+  useEffect(() => {
+    if (!role) return;
+    if (!window.history.state?.invoraNav) {
+      window.history.replaceState({ invoraRoot: true }, '');
+      window.history.pushState(
+        { invoraNav: true, tab: activeTab, materialId: null, rackId: null, scanner: false },
+        ''
+      );
+    }
+
+    const onPopState = (e: PopStateEvent) => {
+      const st = e.state as {
+        invoraNav?: boolean;
+        invoraRoot?: boolean;
+        tab?: NavTab;
+        materialId?: string | null;
+        rackId?: string | null;
+        scanner?: boolean;
+      } | null;
+
+      if (st?.invoraNav) {
+        setActiveTab(st.tab ?? 'home');
+        setActiveMaterialId(st.materialId ?? null);
+        setActiveRackId(st.rackId ?? null);
+        setScannerOpen(Boolean(st.scanner));
+        return;
+      }
+
+      // Jika sudah di root: tutup modal / kembali ke Beranda dulu, atau tekan 2x di Beranda untuk keluar
+      if (scannerOpen || activeMaterialId || activeRackId || activeTab !== 'home') {
+        setScannerOpen(false);
+        setActiveMaterialId(null);
+        setActiveRackId(null);
+        setActiveTab('home');
+        window.history.pushState(
+          { invoraNav: true, tab: 'home', materialId: null, rackId: null, scanner: false },
+          ''
+        );
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackAttemptRef.current > 2000) {
+        lastBackAttemptRef.current = now;
+        window.history.pushState(
+          { invoraNav: true, tab: 'home', materialId: null, rackId: null, scanner: false },
+          ''
+        );
+        notify({
+          type: 'info',
+          title: 'Tekan Kembali Sekali Lagi',
+          message: 'Tekan tombol kembali lagi untuk keluar dari aplikasi INVORA.',
+        });
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeMaterialId, activeRackId, activeTab, notify, role, scannerOpen]);
 
   useEffect(() => {
     if (!role) return;
@@ -74,13 +213,13 @@ const InvoraShell: React.FC = () => {
     setActiveMaterialId(null);
     setTxPresetMaterialId(materialId);
     setTxPresetType(txType);
-    setActiveTab('transactions');
+    navigateTab('transactions');
   };
 
   const handleQuickLabel = (materialId: string) => {
     setActiveMaterialId(null);
     setLabelPresetMaterialId(materialId);
-    setActiveTab('labels');
+    navigateTab('labels');
   };
 
   return (
@@ -115,25 +254,25 @@ const InvoraShell: React.FC = () => {
       <main className="w-full max-w-none px-3.5 pt-3 sm:px-6 sm:pt-5 lg:px-8 lg:pt-6">
         {activeTab === 'home' && pageAccess.home !== 'none' && (
           <DashboardPage
-            onOpenMaterial={(id) => setActiveMaterialId(id)}
+            onOpenMaterial={openMaterial}
             onGoTransaction={(type) => {
               if (pageAccess.transactions === 'none') return;
               setTxPresetType(type);
-              setActiveTab('transactions');
+              navigateTab('transactions');
             }}
-            onGoHandover={() => pageAccess.handover !== 'none' && setActiveTab('handover')}
-            onGoLabels={() => pageAccess.labels !== 'none' && setActiveTab('labels')}
-            onGoBinLoc={() => pageAccess.binloc !== 'none' && setActiveTab('binloc')}
-            onGoDatabase={() => pageAccess.database !== 'none' && setActiveTab('database')}
-            onGoProfile={() => pageAccess.profile !== 'none' && setActiveTab('profile')}
+            onGoHandover={() => pageAccess.handover !== 'none' && navigateTab('handover')}
+            onGoLabels={() => pageAccess.labels !== 'none' && navigateTab('labels')}
+            onGoBinLoc={() => pageAccess.binloc !== 'none' && navigateTab('binloc')}
+            onGoDatabase={() => pageAccess.database !== 'none' && navigateTab('database')}
+            onGoProfile={() => pageAccess.profile !== 'none' && navigateTab('profile')}
           />
         )}
 
         {activeTab === 'binloc' && pageAccess.binloc !== 'none' && (
           <BinLocPage
-            onOpenMaterial={(id) => setActiveMaterialId(id)}
-            onOpenRack={(id) => setActiveRackId(id)}
-            onOpenScanner={() => setScannerOpen(true)}
+            onOpenMaterial={openMaterial}
+            onOpenRack={openRack}
+            onOpenScanner={openScanner}
           />
         )}
 
@@ -153,18 +292,18 @@ const InvoraShell: React.FC = () => {
 
         {activeTab === 'more' && pageAccess.more !== 'none' && (
           <MorePage
-            onGoHandover={() => pageAccess.handover !== 'none' && setActiveTab('handover')}
-            onGoLabels={() => pageAccess.labels !== 'none' && setActiveTab('labels')}
-            onGoDatabase={() => pageAccess.database !== 'none' && setActiveTab('database')}
-            onGoProfile={() => pageAccess.profile !== 'none' && setActiveTab('profile')}
+            onGoHandover={() => pageAccess.handover !== 'none' && navigateTab('handover')}
+            onGoLabels={() => pageAccess.labels !== 'none' && navigateTab('labels')}
+            onGoDatabase={() => pageAccess.database !== 'none' && navigateTab('database')}
+            onGoProfile={() => pageAccess.profile !== 'none' && navigateTab('profile')}
           />
         )}
       </main>
 
       <BottomNav
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onOpenScan={() => setScannerOpen(true)}
+        onSelectTab={navigateTab}
+        onOpenScan={openScanner}
         isGuest={role === 'guest'}
         pageAccess={pageAccess}
         userName={currentUser?.name}
@@ -173,29 +312,23 @@ const InvoraShell: React.FC = () => {
 
       <ScannerModal
         open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onOpenMaterial={(id) => setActiveMaterialId(id)}
-        onOpenRack={(id) => setActiveRackId(id)}
+        onClose={closeScanner}
+        onOpenMaterial={openMaterial}
+        onOpenRack={openRack}
       />
 
       <MaterialDetailModal
         material={activeMaterial}
-        onClose={() => setActiveMaterialId(null)}
+        onClose={closeMaterial}
         onQuickTransaction={handleQuickTransaction}
         onQuickLabel={handleQuickLabel}
-        onSelectRack={(rId) => {
-          setActiveMaterialId(null);
-          setActiveRackId(rId);
-        }}
+        onSelectRack={openRack}
       />
 
       <RackDetailModal
         rack={activeRack}
-        onClose={() => setActiveRackId(null)}
-        onSelectMaterial={(mId) => {
-          setActiveRackId(null);
-          setActiveMaterialId(mId);
-        }}
+        onClose={closeRack}
+        onSelectMaterial={openMaterial}
       />
 
       <ForcePasswordModal />

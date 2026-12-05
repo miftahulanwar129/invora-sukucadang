@@ -1,5 +1,12 @@
-const CACHE_NAME = 'invora-pwa-v1';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/icons/invora-icon.svg', '/icons/invora-maskable.svg'];
+const CACHE_NAME = 'invora-pwa-v2';
+const APP_SHELL = [
+  '/',
+  '/manifest.webmanifest',
+  '/mayora-logo.png',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

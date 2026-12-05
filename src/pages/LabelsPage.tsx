@@ -422,8 +422,6 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 options={materialOptions}
                 onChange={(val) => {
                   setMaterialId(val);
-                  const mat = materials.find((m) => m.id === val);
-                  if (mat) setStorlocId(mat.default_storloc_id);
                 }}
               />
               <ClaySearchSelect
@@ -439,29 +437,18 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
               />
             </div>
 
-            {chosenMaterial && (
-              <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[#E8F6F0] p-3 text-xs text-[#0B5E3B] sm:grid-cols-2 sm:items-center">
-                <ClaySelect
-                  label="Plant Label"
-                  value={labelPlantCode}
-                  onChange={(e) => setLabelPlantCode(e.target.value)}
-                >
-                  {plants.map((p) => (
-                    <option key={p.code} value={p.code}>
-                      {p.code} — {p.name}
-                    </option>
-                  ))}
-                </ClaySelect>
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Operator Pencetak</span>
-                  <p className="font-extrabold">
-                    {currentUser.name} ({currentUser.nik})
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <ClaySelect
+                label="Plant"
+                value={labelPlantCode}
+                onChange={(e) => setLabelPlantCode(e.target.value)}
+              >
+                {plants.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </ClaySelect>
               <ClaySearchSelect
                 label="StorLoc (Opsional)"
                 value={storlocId}
@@ -485,6 +472,17 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 onChange={(e) => setCopies(e.target.value)}
               />
             </div>
+
+            {chosenMaterial && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#E8F6F0] px-3.5 py-2.5 text-xs text-[#0B5E3B]">
+                <span>
+                  Barang: <strong className="font-mono">{chosenMaterial.code}</strong> — {chosenMaterial.name}
+                </span>
+                <span>
+                  Operator: <strong>{currentUser.name} ({currentUser.nik})</strong>
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <ClayInput

@@ -117,7 +117,6 @@ export const DatabasePage: React.FC = () => {
   const [matUnit, setMatUnit] = useState('PCS');
   const [matAliases, setMatAliases] = useState('');
   const [matCatId, setMatCatId] = useState(categories[0]?.id ?? 'cat-1');
-  const [matStorlocId, setMatStorlocId] = useState(storlocs[0]?.id ?? 'sl-mek');
   const [matMin, setMatMin] = useState('');
   const [matMax, setMatMax] = useState('');
 
@@ -186,7 +185,6 @@ export const DatabasePage: React.FC = () => {
     setMatUnit('PCS');
     setMatAliases('');
     setMatCatId(categories[0]?.id ?? 'cat-1');
-    setMatStorlocId(storlocs[0]?.id ?? 'sl-mek');
     setMatMin('');
     setMatMax('');
 
@@ -259,7 +257,6 @@ export const DatabasePage: React.FC = () => {
           unit: 'PCS',
           aliases: 'laher 6304,bearing',
           category_id: categories[0]?.id ?? 'cat-1',
-          default_storloc_id: storlocs[0]?.id ?? 'sl-mek',
           min_stock: 5,
           max_stock: 50,
         },
@@ -318,7 +315,6 @@ export const DatabasePage: React.FC = () => {
             unit: String(r.unit ?? r.satuan ?? r.Satuan ?? 'PCS'),
             aliases: String(r.aliases ?? '').split(',').map((s) => s.trim()).filter(Boolean),
             category_id: String(r.category_id ?? categories[0]?.id ?? 'cat-1'),
-            default_storloc_id: String(r.default_storloc_id ?? storlocs[0]?.id ?? 'sl-mek'),
             min_stock: parseLimitInput(r.min_stock ?? r.stok_min),
             max_stock: parseLimitInput(r.max_stock ?? r.stok_max),
           }))
@@ -399,14 +395,13 @@ export const DatabasePage: React.FC = () => {
   const q = search.trim().toLowerCase();
   const activeDbFilterCount =
     (tab === 'materials' && filterCategory !== 'all' ? 1 : 0) +
-    ((tab === 'materials' || tab === 'racks') && filterStorloc !== 'all' ? 1 : 0);
+    (tab === 'racks' && filterStorloc !== 'all' ? 1 : 0);
 
   const visibleDeletableIds = useMemo(() => {
     if (tab === 'materials') {
       return materials
         .filter((m) => {
           if (filterCategory !== 'all' && m.category_id !== filterCategory) return false;
-          if (filterStorloc !== 'all' && m.default_storloc_id !== filterStorloc) return false;
           return !q || m.code.toLowerCase().includes(q) || m.name.toLowerCase().includes(q);
         })
         .map((m) => m.id);
@@ -596,7 +591,6 @@ export const DatabasePage: React.FC = () => {
                   unit: matUnit,
                   aliases: matAliases.split(',').map((s) => s.trim()).filter(Boolean),
                   category_id: matCatId,
-                  default_storloc_id: matStorlocId,
                   min_stock: parseLimitInput(matMin),
                   max_stock: parseLimitInput(matMax),
                 };
@@ -633,11 +627,6 @@ export const DatabasePage: React.FC = () => {
               <ClaySelect label="Kategori" value={matCatId} onChange={(e) => setMatCatId(e.target.value)}>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </ClaySelect>
-              <ClaySelect label="StorLoc Default" value={matStorlocId} onChange={(e) => setMatStorlocId(e.target.value)}>
-                {storlocs.map((s) => (
-                  <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
                 ))}
               </ClaySelect>
               <ClayInput label="Alias Pencarian (Opsional)" placeholder="laher, klaher" value={matAliases} onChange={(e) => setMatAliases(e.target.value)} />
@@ -1127,18 +1116,20 @@ export const DatabasePage: React.FC = () => {
                     ))}
                   </ClaySelect>
                 )}
-                <ClaySelect
-                  label="StorLoc"
-                  value={filterStorloc}
-                  onChange={(e) => setFilterStorloc(e.target.value)}
-                >
-                  <option value="all">Semua StorLoc</option>
-                  {storlocs.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} — {s.name}
-                    </option>
-                  ))}
-                </ClaySelect>
+                {tab === 'racks' && (
+                  <ClaySelect
+                    label="StorLoc"
+                    value={filterStorloc}
+                    onChange={(e) => setFilterStorloc(e.target.value)}
+                  >
+                    <option value="all">Semua StorLoc</option>
+                    {storlocs.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </ClaySelect>
+                )}
               </div>
               {activeDbFilterCount > 0 && (
                 <button
@@ -1212,7 +1203,6 @@ export const DatabasePage: React.FC = () => {
               materials
                 .filter((m) => {
                   if (filterCategory !== 'all' && m.category_id !== filterCategory) return false;
-                  if (filterStorloc !== 'all' && m.default_storloc_id !== filterStorloc) return false;
                   return !q || m.code.toLowerCase().includes(q) || m.name.toLowerCase().includes(q);
                 })
                 .map((m) => (
@@ -1244,7 +1234,6 @@ export const DatabasePage: React.FC = () => {
                           setMatUnit(m.unit);
                           setMatAliases(m.aliases.join(', '));
                           setMatCatId(m.category_id);
-                          setMatStorlocId(m.default_storloc_id);
                           setMatMin(m.min_stock !== null && m.min_stock !== undefined ? String(m.min_stock) : '');
                           setMatMax(m.max_stock !== null && m.max_stock !== undefined ? String(m.max_stock) : '');
                           setFeedback(null);

@@ -1816,9 +1816,12 @@ app.post('/api/db/materials', async (c) => {
 
   const aliases = Array.isArray(body.aliases) ? body.aliases : [];
   const catId = body.category_id || 'cat-1';
-  const fallbackPlant = await c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>();
+  const [fallbackPlant, fallbackStorloc] = await Promise.all([
+    c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>(),
+    c.env.ALPA1.prepare('SELECT id FROM storlocs WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ id: string }>(),
+  ]);
   const plantCode = (body.plant_code ?? '').trim().toUpperCase() || fallbackPlant?.code || 'P101';
-  const storlocId = body.default_storloc_id || 'sl-mek';
+  const storlocId = (body.default_storloc_id ?? '').trim() || fallbackStorloc?.id || 'sl-mek';
 
   if (dup) {
     await c.env.ALPA1.prepare(
@@ -1900,9 +1903,12 @@ app.put('/api/db/materials/:id', async (c) => {
 
   const aliases = Array.isArray(body.aliases) ? body.aliases : [];
   const catId = body.category_id || 'cat-1';
-  const fallbackPlant = await c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>();
+  const [fallbackPlant, fallbackStorloc] = await Promise.all([
+    c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>(),
+    c.env.ALPA1.prepare('SELECT id FROM storlocs WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ id: string }>(),
+  ]);
   const plantCode = (body.plant_code ?? '').trim().toUpperCase() || fallbackPlant?.code || 'P101';
-  const storlocId = body.default_storloc_id || 'sl-mek';
+  const storlocId = (body.default_storloc_id ?? '').trim() || fallbackStorloc?.id || 'sl-mek';
 
   await c.env.ALPA1.prepare(
     'UPDATE materials SET code = ?, name = ?, unit = ?, aliases_json = ?, category_id = ?, plant_code = ?, default_storloc_id = ?, min_stock = ?, max_stock = ? WHERE id = ?'

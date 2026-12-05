@@ -26,7 +26,6 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
     permissions,
     pageAccess,
     categories,
-    storlocs,
     favoriteIds,
     toggleFavorite,
     getMaterialTotalStock,
@@ -51,7 +50,6 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   const rows = getMaterialStockRows(material.id);
   const jalurs = getMaterialJalurStocks(material.id);
   const category = categories.find((c) => c.id === material.category_id);
-  const defaultStorloc = storlocs.find((s) => s.id === material.default_storloc_id);
   const isFav = favoriteIds.includes(material.id);
 
   return (
@@ -64,7 +62,7 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
             </span>
             <h3 className="mt-1.5 text-lg font-extrabold leading-snug text-[#0B5E3B]">{material.name}</h3>
             <p className="text-xs font-semibold text-[#4C6B5D]">
-              {category?.name ?? '-'} • {defaultStorloc?.name ?? '-'}
+              {category?.name ?? '-'} • {material.unit}
             </p>
           </div>
           <div className="flex items-center gap-2">

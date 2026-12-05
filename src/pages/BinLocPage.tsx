@@ -78,9 +78,8 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
       if (selectedCategory !== 'all' && m.category_id !== selectedCategory) return false;
       if (selectedStorloc !== 'all') {
         const rows = getMaterialStockRows(m.id);
-        const matchDefault = m.default_storloc_id === selectedStorloc;
         const matchStock = rows.some((r) => r.storloc?.id === selectedStorloc);
-        if (!matchDefault && !matchStock) return false;
+        if (!matchStock) return false;
       }
       return true;
     });

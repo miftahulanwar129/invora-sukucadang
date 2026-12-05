@@ -161,8 +161,19 @@ interface InvoraContextValue {
   bulkDeleteLabels: (ids: string[]) => Promise<{ ok: boolean; deletedCount?: number; error?: string }>;
 
   // Database CRUD + Import
-  addMaterial: (input: Omit<Material, 'id' | 'is_active' | 'plant_code'> & { plant_code?: string }) => Promise<{ ok: boolean; error?: string }>;
-  updateMaterial: (id: string, input: Omit<Material, 'id' | 'is_active' | 'plant_code'> & { plant_code?: string }) => Promise<{ ok: boolean; error?: string }>;
+  addMaterial: (
+    input: Omit<Material, 'id' | 'is_active' | 'plant_code' | 'default_storloc_id'> & {
+      plant_code?: string;
+      default_storloc_id?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  updateMaterial: (
+    id: string,
+    input: Omit<Material, 'id' | 'is_active' | 'plant_code' | 'default_storloc_id'> & {
+      plant_code?: string;
+      default_storloc_id?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
   importMaterials: (rows: Partial<Material>[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteMaterial: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
@@ -1031,11 +1042,22 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const addMaterial = useCallback(
-    (input: Omit<Material, 'id' | 'is_active' | 'plant_code'> & { plant_code?: string }) => callDbPost('/api/db/materials', input),
+    (
+      input: Omit<Material, 'id' | 'is_active' | 'plant_code' | 'default_storloc_id'> & {
+        plant_code?: string;
+        default_storloc_id?: string;
+      }
+    ) => callDbPost('/api/db/materials', input),
     [callDbPost]
   );
   const updateMaterial = useCallback(
-    (id: string, input: Omit<Material, 'id' | 'is_active' | 'plant_code'> & { plant_code?: string }) => callDbPut(`/api/db/materials/${id}`, input),
+    (
+      id: string,
+      input: Omit<Material, 'id' | 'is_active' | 'plant_code' | 'default_storloc_id'> & {
+        plant_code?: string;
+        default_storloc_id?: string;
+      }
+    ) => callDbPut(`/api/db/materials/${id}`, input),
     [callDbPut]
   );
   const importMaterials = useCallback(

@@ -1,0 +1,80 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "invora-sukucadang",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-04",
+  // Hosting 1 proyek: PWA Frontend (Static Assets) + API (/api/*) dalam 1 Cloudflare Worker (Paket GRATIS, tanpa CORS, tanpa R2)
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  // 10 Database Cloudflare D1 (Paket Gratis: maks 10 DB, 500 MB/DB, total 5 GB)
+  "d1_databases": [
+    {
+      "binding": "ALPA1",
+      "database_name": "invora-alpa1",
+      "database_id": "806a57e5-c165-402f-b189-f9441072adc5",
+      "migrations_dir": "migrations/alpa1"
+    },
+    {
+      "binding": "ALPA2",
+      "database_name": "invora-alpa2",
+      "database_id": "b4b6100e-1825-47bb-b8c4-188bb6199a69",
+      "migrations_dir": "migrations/labels"
+    },
+    {
+      "binding": "ALPA3",
+      "database_name": "invora-alpa3",
+      "database_id": "51fa51fc-dadd-498b-8d48-9de920130c70",
+      "migrations_dir": "migrations/labels"
+    },
+    {
+      "binding": "ALPA4",
+      "database_name": "invora-alpa4",
+      "database_id": "04318429-1992-4667-8d2f-61e81644f65c",
+      "migrations_dir": "migrations/labels"
+    },
+    {
+      "binding": "ALPA5",
+      "database_name": "invora-alpa5",
+      "database_id": "d4a89378-9b2f-43c9-854e-94f4aa85827b",
+      "migrations_dir": "migrations/transactions"
+    },
+    {
+      "binding": "ALPA6",
+      "database_name": "invora-alpa6",
+      "database_id": "936e8b26-70cb-40e4-97c6-046639bbb6e1",
+      "migrations_dir": "migrations/transactions"
+    },
+    {
+      "binding": "ALPA7",
+      "database_name": "invora-alpa7",
+      "database_id": "fca7caa1-b5cf-4768-8e4d-2e36ddee4d30",
+      "migrations_dir": "migrations/transactions"
+    },
+    {
+      "binding": "ALPA8",
+      "database_name": "invora-alpa8",
+      "database_id": "f252de99-9e2e-4932-ac66-d9f3e436a250",
+      "migrations_dir": "migrations/handover"
+    },
+    {
+      "binding": "ALPA9",
+      "database_name": "invora-alpa9",
+      "database_id": "4b7c32bc-8e16-4f0a-88d5-9f33a0f4f565",
+      "migrations_dir": "migrations/handover"
+    },
+    {
+      "binding": "ALPA10",
+      "database_name": "invora-alpa10",
+      "database_id": "f6e86ce7-1031-4b2d-a16b-be1ee9927acb",
+      "migrations_dir": "migrations/handover"
+    }
+  ]
+}

@@ -1,0 +1,1427 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeftRight,
+  CheckCircle2,
+  ClipboardList,
+  History,
+  Lock,
+  Plus,
+  QrCode,
+  RotateCcw,
+  ShieldAlert,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
+import { ScannerModal } from '../components/ScannerModal';
+import { ClayButton } from '../components/clay/ClayButton';
+import { ClayCard } from '../components/clay/ClayCard';
+import { ClayInput, ClayTextarea } from '../components/clay/ClayInput';
+import { ClaySearchSelect, type SearchSelectOption } from '../components/clay/ClaySearchSelect';
+import { useInvora, type ScanResult } from '../lib/store';
+import type { TxType } from '../types/invora';
+
+interface TransactionsPageProps {
+  initialType?: Exclude<TxType, 'UNDO'>;
+  initialMaterialId?: string;
+}
+
+interface LineDraft {
+  id: string;
+  materialId: string;
+  rackId: string;
+  storlocId: string;
+  plantCode: string;
+  qty: string;
+}
+
+const makeEmptyLine = (defaultPlant = 'P101'): LineDraft => ({
+  id: crypto.randomUUID(),
+  materialId: '',
+  rackId: '',
+  storlocId: '',
+  plantCode: defaultPlant,
+  qty: '1',
+});
+
+export const TransactionsPage: React.FC<TransactionsPageProps> = ({
+  initialType = 'IN',
+  initialMaterialId = '',
+}) => {
+  const {
+    currentUser,
+    permissions,
+    pageAccess,
+    materials,
+    racks,
+    storlocs,
+    plants,
+    departments,
+    stocks,
+    bonans,
+    transactions,
+    getNextBonanNumber,
+    submitBatchIn,
+    submitBonan,
+    submitMutation,
+    submitReturn,
+    submitBatchAdjust,
+    undoTransaction,
+    logoutToAuthScreen,
+    notify,
+    confirmAction,
+  } = useInvora();
+
+  const [tab, setTab] = useState<Exclude<TxType, 'UNDO'> | 'OPNAME' | 'HISTORY'>(initialType);
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // State Stock Opname / Cycle Count (Admin & Pengawas)
+  const [opnameRackId, setOpnameRackId] = useState('');
+  const [opnameCounts, setOpnameCounts] = useState<Record<string, string>>({});
+  const [opnameNotes, setOpnameNotes] = useState('');
+
+  useEffect(() => {
+    if (feedback) {
+      notify({
+        type: feedback.ok ? 'success' : 'error',
+        title: feedback.ok ? 'Transaksi' : 'Transaksi Gagal',
+        message: feedback.msg,
+      });
+    }
+  }, [feedback, notify]);
+
+  // State Multi-Item untuk Goods Receipt, Bonan (OUT), Return, dan Adjust
+  const [inLines, setInLines] = useState<LineDraft[]>([makeEmptyLine()]);
+
+  const [bonanNo, setBonanNo] = useState('');
+  const [bonanNoMesin, setBonanNoMesin] = useState('');
+  const [bonanSpk, setBonanSpk] = useState('');
+  const [bonanDeptId, setBonanDeptId] = useState('');
+  const [bonanReceiver, setBonanReceiver] = useState('');
+  const [bonanPic, setBonanPic] = useState('');
+  const [bonanReason, setBonanReason] = useState('');
+  const [bonanLines, setBonanLines] = useState<LineDraft[]>([makeEmptyLine()]);
+
+  // State Mutasi
+  const [mutMatId, setMutMatId] = useState('');
+  const [mutStorlocId, setMutStorlocId] = useState('');
+  const [mutPlantCode, setMutPlantCode] = useState('');
+  const [mutFromRackId, setMutFromRackId] = useState('');
+  const [mutToRackId, setMutToRackId] = useState('');
+  const [mutQty, setMutQty] = useState('1');
+  const [mutReason, setMutReason] = useState('');
+
+  // State Return (dari No Bonan)
+  const [retNoBonan, setRetNoBonan] = useState('');
+  const [retLines, setRetLines] = useState<LineDraft[]>([makeEmptyLine()]);
+  const [retReason, setRetReason] = useState('');
+
+  // State Adjust (Admin / Pengawas)
+  const [adjLines, setAdjLines] = useState<LineDraft[]>([makeEmptyLine()]);
+  const [adjNotes, setAdjNotes] = useState('');
+
+  // Scanner Picker context
+  const [scanTarget, setScanTarget] = useState<
+    | { mode: 'in' | 'bonan' | 'return' | 'adjust'; lineId: string }
+    | { mode: 'mut_label' }
+    | { mode: 'mut_to_rack' }
+    | null
+  >(null);
+
+  const isReadOnlyTx = pageAccess.transactions === 'read';
+
+  useEffect(() => {
+    if (isReadOnlyTx) {
+      setTab('HISTORY');
+    } else if (initialType === 'ADJUST' && !permissions.canAdjust) {
+      setTab('IN');
+    } else {
+      setTab(initialType);
+    }
+  }, [initialType, isReadOnlyTx, permissions.canAdjust]);
+
+  useEffect(() => {
+    if (initialMaterialId) {
+      const m = materials.find((x) => x.id === initialMaterialId);
+      if (m) {
+        setInLines((prev) => [{ ...prev[0], materialId: m.id, storlocId: m.default_storloc_id, plantCode: m.plant_code }]);
+        setMutMatId(m.id);
+        setMutStorlocId(m.default_storloc_id);
+        setMutPlantCode(m.plant_code);
+      }
+    }
+  }, [initialMaterialId, materials]);
+
+  useEffect(() => {
+    if (tab === 'OUT' && permissions.canTransact) {
+      void getNextBonanNumber().then(setBonanNo);
+    }
+  }, [tab, permissions.canTransact, getNextBonanNumber]);
+
+  const racksById = useMemo(() => new Map(racks.map((r) => [r.id, r])), [racks]);
+  const storlocsById = useMemo(() => new Map(storlocs.map((s) => [s.id, s])), [storlocs]);
+  const materialsById = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
+
+  // Searchable Options
+  const materialOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      materials.map((m) => ({
+        value: m.id,
+        label: `${m.code} — ${m.name}`,
+        sublabel: `${storlocsById.get(m.default_storloc_id)?.code ?? '-'} • ${m.plant_code}`,
+        badge: m.unit,
+        keywords: m.aliases.join(' '),
+      })),
+    [materials, storlocsById]
+  );
+
+  const rackOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      racks.map((r) => {
+        const sl = storlocsById.get(r.storloc_id);
+        return {
+          value: r.id,
+          label: r.code,
+          sublabel: `${r.rack_name} (${r.level}) • ${sl?.code ?? '-'}`,
+          badge: sl?.code ?? undefined,
+        };
+      }),
+    [racks, storlocsById]
+  );
+
+  const storlocOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      storlocs.map((s) => ({
+        value: s.id,
+        label: `${s.code} — ${s.name}`,
+      })),
+    [storlocs]
+  );
+
+  const departmentOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      departments.map((d) => ({
+        value: d.id,
+        label: d.name,
+      })),
+    [departments]
+  );
+
+  const plantOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      plants.map((p) => ({
+        value: p.code,
+        label: `${p.code} — ${p.name}`,
+      })),
+    [plants]
+  );
+
+  const bonanOptions = useMemo<SearchSelectOption[]>(() => {
+    return bonans
+      .filter((b) => b.items.some((it) => it.qty_out - it.qty_returned > 0))
+      .map((b) => {
+        const totalOut = b.items.reduce((s, it) => s + it.qty_out, 0);
+        const totalRem = b.items.reduce((s, it) => s + Math.max(0, it.qty_out - it.qty_returned), 0);
+        return {
+          value: b.no_bonan,
+          label: `${b.no_bonan} — ${b.receiver_name}`,
+          sublabel: `${b.no_spk ? `SPK: ${b.no_spk} • ` : ''}${b.items.length} jenis material`,
+          badge: `Sisa ${totalRem}/${totalOut}`,
+        };
+      });
+  }, [bonans]);
+
+  const selectedBonan = useMemo(() => bonans.find((b) => b.no_bonan === retNoBonan) ?? null, [bonans, retNoBonan]);
+
+  const returnMaterialOptions = useMemo<SearchSelectOption[]>(() => {
+    if (!selectedBonan) return [];
+    return selectedBonan.items
+      .filter((it) => it.qty_out - it.qty_returned > 0)
+      .map((it) => {
+        const mat = materialsById.get(it.material_id);
+        const rk = racksById.get(it.rack_id);
+        const rem = it.qty_out - it.qty_returned;
+        return {
+          value: `${it.material_id}::${it.rack_id}`,
+          label: `${mat?.code ?? it.material_id} — ${mat?.name ?? ''}`,
+          sublabel: `Rak Asal: ${rk?.code ?? it.rack_id} • ${storlocsById.get(it.storloc_id)?.code ?? '-'}`,
+          badge: `Sisa ${rem} ${mat?.unit ?? ''}`,
+        };
+      });
+  }, [materialsById, racksById, selectedBonan, storlocsById]);
+
+  const getAvailableQty = (matId: string, rkId: string, slId?: string, plantCode?: string): number => {
+    if (!matId || !rkId) return 0;
+    const match = stocks.find(
+      (s) =>
+        s.material_id === matId &&
+        s.rack_id === rkId &&
+        (!slId || s.storloc_id === slId) &&
+        (!plantCode || (s.plant_code || 'P101').toUpperCase() === plantCode.toUpperCase())
+    );
+    return match?.qty ?? 0;
+  };
+
+  const getJalurQty = (matId: string, slId?: string, plantCode?: string): number => {
+    if (!matId || !slId || !plantCode) return 0;
+    return stocks
+      .filter(
+        (s) =>
+          s.material_id === matId &&
+          s.storloc_id === slId &&
+          (s.plant_code || 'P101').toUpperCase() === plantCode.toUpperCase()
+      )
+      .reduce((sum, s) => sum + s.qty, 0);
+  };
+
+  const sortedTransactions = useMemo(
+    () => [...transactions].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
+    [transactions]
+  );
+
+  if (pageAccess.transactions === 'none' || !currentUser) {
+    return (
+      <ClayCard padding="lg" className="mx-auto max-w-lg space-y-4 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-[#FFF5D9] text-[#7A4B00]">
+          <Lock className="h-7 w-7" />
+        </div>
+        <h2 className="text-lg font-extrabold text-[#0B5E3B]">Transaksi Tidak Diizinkan</h2>
+        <p className="text-xs text-[#4C6B5D]">
+          Akun Anda tidak memiliki izin akses halaman Transaksi.
+        </p>
+        <ClayButton variant="primary" fullWidth onClick={() => void logoutToAuthScreen()}>
+          Masuk dengan NIK
+        </ClayButton>
+      </ClayCard>
+    );
+  }
+
+  const tabs: { id: typeof tab; label: string; icon: React.ReactNode; hidden?: boolean }[] = [
+    { id: 'IN', label: 'Goods Receipt', icon: <Plus className="h-4 w-4" />, hidden: isReadOnlyTx },
+    { id: 'OUT', label: 'Bonan', icon: <ClipboardList className="h-4 w-4" />, hidden: isReadOnlyTx },
+    { id: 'MUTATION', label: 'Mutasi', icon: <ArrowLeftRight className="h-4 w-4" />, hidden: isReadOnlyTx },
+    { id: 'RETURN', label: 'Return', icon: <RotateCcw className="h-4 w-4" />, hidden: isReadOnlyTx },
+    { id: 'ADJUST', label: 'Adjust', icon: <ShieldAlert className="h-4 w-4" />, hidden: isReadOnlyTx || !permissions.canAdjust },
+    { id: 'OPNAME', label: 'Opname', icon: <CheckCircle2 className="h-4 w-4" />, hidden: isReadOnlyTx || !permissions.canAdjust },
+    { id: 'HISTORY', label: 'Riwayat', icon: <History className="h-4 w-4" /> },
+  ];
+
+  const applyRackSelection = (
+    setter: React.Dispatch<React.SetStateAction<LineDraft[]>>,
+    lineId: string,
+    rackId: string
+  ) => {
+    const rk = racksById.get(rackId);
+    setter((prev) =>
+      prev.map((l) =>
+        l.id === lineId
+          ? {
+              ...l,
+              rackId,
+              storlocId: rk?.storloc_id ?? l.storlocId,
+            }
+          : l
+      )
+    );
+  };
+
+  const applyMaterialSelection = (
+    setter: React.Dispatch<React.SetStateAction<LineDraft[]>>,
+    lineId: string,
+    materialId: string
+  ) => {
+    const mat = materialsById.get(materialId);
+    setter((prev) =>
+      prev.map((l) =>
+        l.id === lineId
+          ? {
+              ...l,
+              materialId,
+              storlocId: l.storlocId || mat?.default_storloc_id || '',
+              plantCode: mat?.plant_code || l.plantCode,
+            }
+          : l
+      )
+    );
+  };
+
+  const handleScanPicked = (res: ScanResult) => {
+    if (!scanTarget) return;
+
+    if (scanTarget.mode === 'mut_to_rack') {
+      if (res.kind === 'rack') {
+        setMutToRackId(res.rack.id);
+        setFeedback({ ok: true, msg: `Rak tujuan mutasi diisi otomatis: ${res.rack.code}` });
+      }
+      return;
+    }
+
+    if (res.kind !== 'label') {
+      if (res.kind === 'rack' && (scanTarget.mode === 'bonan' || scanTarget.mode === 'in')) {
+        const setter = scanTarget.mode === 'in' ? setInLines : setBonanLines;
+        applyRackSelection(setter, scanTarget.lineId, res.rack.id);
+      }
+      return;
+    }
+
+    const lbl = res.label;
+    const fallbackRack = lbl.rack_id || racks.find((r) => r.storloc_id === lbl.storloc_id)?.id || '';
+
+    if (scanTarget.mode === 'mut_label') {
+      setMutMatId(lbl.material_id);
+      setMutFromRackId(fallbackRack);
+      setMutStorlocId(lbl.storloc_id);
+      setMutPlantCode(lbl.plant_code);
+      setMutQty(String(lbl.qty));
+      setFeedback({ ok: true, msg: `Data Mutasi diisi dari Label QR ${lbl.material_code}.` });
+      return;
+    }
+
+    if (scanTarget.mode === 'return') {
+      if (!selectedBonan) {
+        setFeedback({ ok: false, msg: 'Pilih No Bonan terlebih dahulu sebelum scan Return.' });
+        return;
+      }
+      const matchItem = selectedBonan.items.find((it) => it.material_id === lbl.material_id);
+      if (!matchItem) {
+        setFeedback({ ok: false, msg: `Material ${lbl.material_code} tidak ada di No Bonan ${selectedBonan.no_bonan}.` });
+        return;
+      }
+      setRetLines((prev) =>
+        prev.map((l) =>
+          l.id === scanTarget.lineId
+            ? {
+                ...l,
+                materialId: matchItem.material_id,
+                rackId: matchItem.rack_id,
+                storlocId: matchItem.storloc_id,
+                plantCode: matchItem.plant_code,
+                qty: String(Math.min(lbl.qty, matchItem.qty_out - matchItem.qty_returned)),
+              }
+            : l
+        )
+      );
+      setFeedback({ ok: true, msg: `Return diisi dari Label QR ${lbl.material_code}.` });
+      return;
+    }
+
+    const targetLineId = scanTarget.lineId;
+    const setter =
+      scanTarget.mode === 'in' ? setInLines : scanTarget.mode === 'bonan' ? setBonanLines : setAdjLines;
+    setter((prev) =>
+      prev.map((l) =>
+        l.id === targetLineId
+          ? {
+              ...l,
+              materialId: lbl.material_id,
+              rackId: fallbackRack,
+              storlocId: lbl.storloc_id,
+              plantCode: lbl.plant_code,
+              qty: String(lbl.qty),
+            }
+          : l
+      )
+    );
+    setFeedback({ ok: true, msg: `Form diisi otomatis dari Label QR (${lbl.material_code}).` });
+  };
+
+  const renderMultiItemRows = (
+    mode: 'in' | 'bonan' | 'adjust',
+    lines: LineDraft[],
+    setLines: React.Dispatch<React.SetStateAction<LineDraft[]>>
+  ) => (
+    <div className="space-y-3">
+      {lines.map((line, idx) => {
+        const available = getAvailableQty(line.materialId, line.rackId, line.storlocId, line.plantCode);
+        const jalurTotal = getJalurQty(line.materialId, line.storlocId, line.plantCode);
+        const jalurStorloc = storlocsById.get(line.storlocId);
+        const mat = materialsById.get(line.materialId);
+        return (
+          <div key={line.id} className="space-y-3 rounded-3xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="rounded-full bg-[#0B5E3B] px-3 py-1 text-xs font-extrabold text-white">
+                Material #{idx + 1}
+              </span>
+              <div className="flex items-center gap-2">
+                <ClayButton
+                  variant="mint"
+                  onClick={() => setScanTarget({ mode, lineId: line.id })}
+                  className="min-h-[42px] px-3 text-xs"
+                >
+                  <QrCode className="h-4 w-4" />
+                  Scan Label Material QR
+                </ClayButton>
+                {lines.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setLines((prev) => prev.filter((x) => x.id !== line.id))}
+                    className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FDECEC] text-[#C62828]"
+                    aria-label="Hapus baris"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {mode === 'bonan' ? (
+                <>
+                  <ClaySearchSelect
+                    label="Pilih Rak Asal"
+                    placeholder="Cari & pilih Rak Asal..."
+                    value={line.rackId}
+                    options={rackOptions}
+                    onChange={(v) => applyRackSelection(setLines, line.id, v)}
+                  />
+                  <ClaySearchSelect
+                    label="Kode Barang"
+                    placeholder="Cari kode / nama / alias..."
+                    value={line.materialId}
+                    options={materialOptions}
+                    onChange={(v) => applyMaterialSelection(setLines, line.id, v)}
+                  />
+                </>
+              ) : (
+                <>
+                  <ClaySearchSelect
+                    label="Kode Barang"
+                    placeholder="Cari kode / nama / alias..."
+                    value={line.materialId}
+                    options={materialOptions}
+                    onChange={(v) => applyMaterialSelection(setLines, line.id, v)}
+                  />
+                  <ClaySearchSelect
+                    label={mode === 'adjust' ? 'Pilih Target Rak' : 'Pilih Rak Tujuan'}
+                    placeholder="Cari & pilih Rak..."
+                    value={line.rackId}
+                    options={rackOptions}
+                    onChange={(v) => applyRackSelection(setLines, line.id, v)}
+                  />
+                </>
+              )}
+
+              <ClaySearchSelect
+                label="StorLoc"
+                placeholder="Cari & pilih StorLoc..."
+                value={line.storlocId}
+                options={storlocOptions}
+                onChange={(v) =>
+                  setLines((prev) => prev.map((l) => (l.id === line.id ? { ...l, storlocId: v } : l)))
+                }
+              />
+              <ClaySearchSelect
+                label="Plant"
+                placeholder="Cari & pilih Plant..."
+                value={line.plantCode}
+                options={plantOptions}
+                onChange={(v) =>
+                  setLines((prev) => prev.map((l) => (l.id === line.id ? { ...l, plantCode: v } : l)))
+                }
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+              <div className="space-y-0.5 rounded-2xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5E3B]">
+                <p>
+                  Stok rak ini:{' '}
+                  <span className="text-base font-extrabold text-[#2E7D32]">
+                    {available} {mat?.unit ?? ''}
+                  </span>
+                </p>
+                <p className="text-[11px] font-semibold text-[#4C6B5D]">
+                  Stok jalur ({jalurStorloc?.code ?? '-'} • {line.plantCode || '-'}):{' '}
+                  <strong className="text-[#0B5E3B]">
+                    {jalurTotal} {mat?.unit ?? ''}
+                  </strong>
+                </p>
+              </div>
+              <ClayInput
+                label={mode === 'bonan' ? 'Jumlah Qty Keluar' : mode === 'adjust' ? 'Qty Baru (Adjust)' : 'Qty'}
+                type="number"
+                min={mode === 'adjust' ? 0 : 1}
+                value={line.qty}
+                onChange={(e) =>
+                  setLines((prev) => prev.map((l) => (l.id === line.id ? { ...l, qty: e.target.value } : l)))
+                }
+              />
+            </div>
+          </div>
+        );
+      })}
+
+      <ClayButton
+        variant="white"
+        fullWidth
+        onClick={() => setLines((prev) => [...prev, makeEmptyLine(plants[0]?.code ?? 'P101')])}
+      >
+        <Plus className="h-4 w-4" />
+        Tambahkan Material
+      </ClayButton>
+    </div>
+  );
+
+  const operatorReadonlyBanner = (labelText = 'Nama Operator Pelaksana') => (
+    <div className="flex items-center justify-between rounded-2xl bg-[#E8F6F0] px-4 py-3 text-xs text-[#0B5E3B]">
+      <span className="flex items-center gap-2 font-bold">
+        <UserCheck className="h-4 w-4" />
+        {labelText}:
+      </span>
+      <span className="font-extrabold">
+        {currentUser.name} (NIK {currentUser.nik})
+      </span>
+    </div>
+  );
+
+  const mutAvailable = getAvailableQty(mutMatId, mutFromRackId, mutStorlocId, mutPlantCode);
+  const mutSelectedMat = materialsById.get(mutMatId);
+
+  return (
+    <div className="space-y-4">
+      <ClayCard variant="dark" padding="md" className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-extrabold text-white">Transaksi Stok Gudang</h1>
+          <p className="text-xs text-[#D4EFE4]">
+            Multi-item, scan QR langsung isi form, & operator otomatis tercatat dari profil login
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isReadOnlyTx && (
+            <span className="rounded-full bg-[#FFF5D9] px-3 py-1 text-xs font-extrabold text-[#7A4B00]">
+              Mode Read Only
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-[#A7D7C5]">
+            <UserCheck className="h-3.5 w-3.5" />
+            {currentUser.name} ({currentUser.role.toUpperCase()})
+          </span>
+        </div>
+      </ClayCard>
+
+      {/* Tab Transaksi */}
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        {tabs
+          .filter((t) => !t.hidden)
+          .map((t) => (
+            <ClayButton
+              key={t.id}
+              variant={tab === t.id ? 'primary' : 'white'}
+              onClick={() => {
+                setTab(t.id);
+                setFeedback(null);
+              }}
+              className="px-2 text-xs"
+            >
+              {t.icon}
+              {t.label}
+            </ClayButton>
+          ))}
+      </div>
+
+      {/* Notifikasi simpan & peringatan tampil via Gooey Drop global */}
+
+      {/* 1. GOODS RECEIPT */}
+      {tab === 'IN' && (
+        <ClayCard className="space-y-4">
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setFeedback(null);
+              const ok = await confirmAction({
+                title: 'Konfirmasi Goods Receipt (IN)',
+                message: `Simpan transaksi penambahan stok untuk ${inLines.length} baris material?`,
+                confirmLabel: 'Ya, Simpan IN',
+                danger: false,
+              });
+              if (!ok) return;
+              setSubmitting(true);
+              const res = await submitBatchIn(
+                inLines.map((l) => ({
+                  materialId: l.materialId,
+                  rackId: l.rackId,
+                  storlocId: l.storlocId,
+                  plantCode: l.plantCode,
+                  qty: Number(l.qty),
+                })),
+                ''
+              );
+              setSubmitting(false);
+              if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan.' });
+              else {
+                setInLines([makeEmptyLine(plants[0]?.code ?? 'P101')]);
+                setFeedback({ ok: true, msg: 'Transaksi Goods Receipt berhasil dicatat.' });
+              }
+            }}
+          >
+            {renderMultiItemRows('in', inLines, setInLines)}
+            {operatorReadonlyBanner()}
+            <ClayButton type="submit" variant="primary" fullWidth size="lg" disabled={submitting}>
+              {submitting ? 'Menyimpan...' : 'Simpan Goods Receipt'}
+            </ClayButton>
+          </form>
+        </ClayCard>
+      )}
+
+      {/* 2. BONAN (Pengganti Kurangi) */}
+      {tab === 'OUT' && (
+        <ClayCard className="space-y-4">
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setFeedback(null);
+              const ok = await confirmAction({
+                title: 'Konfirmasi Transaksi Bonan (OUT)',
+                message: `Simpan Bonan keluar untuk ${bonanLines.length} baris material (Penerima: ${bonanReceiver || '-'})?`,
+                confirmLabel: 'Ya, Simpan Bonan',
+                danger: false,
+              });
+              if (!ok) return;
+              setSubmitting(true);
+              const selectedDept = departments.find((d) => d.id === bonanDeptId);
+              const res = await submitBonan({
+                noMesin: bonanNoMesin,
+                noSpk: bonanSpk,
+                departmentId: bonanDeptId || undefined,
+                departmentName: selectedDept?.name,
+                receiverName: bonanReceiver,
+                picName: bonanPic,
+                reason: bonanReason,
+                items: bonanLines.map((l) => ({
+                  materialId: l.materialId,
+                  rackId: l.rackId,
+                  storlocId: l.storlocId,
+                  plantCode: l.plantCode,
+                  qty: Number(l.qty),
+                })),
+              });
+              setSubmitting(false);
+              if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan Bonan.' });
+              else {
+                setBonanLines([makeEmptyLine(plants[0]?.code ?? 'P101')]);
+                setBonanNoMesin('');
+                setBonanSpk('');
+                setBonanDeptId('');
+                setBonanReceiver('');
+                setBonanPic('');
+                setBonanReason('');
+                void getNextBonanNumber().then(setBonanNo);
+                setFeedback({ ok: true, msg: `Bonan ${res.noBonan} berhasil disimpan & stok berkurang.` });
+              }
+            }}
+          >
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-2xl bg-[#E8F6F0] px-4 py-3">
+                <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">No Bonan (Otomatis ddmmyynobon)</p>
+                <p className="font-mono text-lg font-extrabold text-[#0B5E3B]">{bonanNo || 'Memuat...'}</p>
+              </div>
+              <ClayInput
+                label="No Mesin (Opsional)"
+                placeholder="Contoh: M-MIX-02"
+                value={bonanNoMesin}
+                onChange={(e) => setBonanNoMesin(e.target.value)}
+              />
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <ClayInput
+                label="No SPK (Opsional)"
+                placeholder="Contoh: SPK-2612-104"
+                value={bonanSpk}
+                onChange={(e) => setBonanSpk(e.target.value)}
+              />
+              <ClaySearchSelect
+                label="Departement (Opsional)"
+                placeholder="Cari & pilih Departement..."
+                value={bonanDeptId}
+                options={departmentOptions}
+                onChange={setBonanDeptId}
+              />
+            </div>
+
+            {renderMultiItemRows('bonan', bonanLines, setBonanLines)}
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <ClayInput
+                label="Penerima (Wajib)"
+                placeholder="Nama penerima sparepart..."
+                value={bonanReceiver}
+                onChange={(e) => setBonanReceiver(e.target.value)}
+              />
+              <ClayInput
+                label="Penanggung Jawab (Wajib)"
+                placeholder="Nama penanggung jawab / leader..."
+                value={bonanPic}
+                onChange={(e) => setBonanPic(e.target.value)}
+              />
+            </div>
+
+            <ClayTextarea
+              label="Alasan Pengambilan (Opsional)"
+              placeholder="Keperluan line / mesin..."
+              value={bonanReason}
+              onChange={(e) => setBonanReason(e.target.value)}
+            />
+            {operatorReadonlyBanner()}
+            <ClayButton type="submit" variant="dark" fullWidth size="lg" disabled={submitting}>
+              {submitting ? 'Menyimpan Bonan...' : 'Simpan Transaksi Bonan'}
+            </ClayButton>
+          </form>
+        </ClayCard>
+      )}
+
+      {/* 3. MUTASI */}
+      {tab === 'MUTATION' && (
+        <ClayCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-extrabold uppercase text-[#0B5E3B]">Pindah Stok Antar Rak</p>
+            <ClayButton variant="mint" onClick={() => setScanTarget({ mode: 'mut_label' })} className="min-h-[42px] px-3 text-xs">
+              <QrCode className="h-4 w-4" />
+              Scan Label Material QR
+            </ClayButton>
+          </div>
+
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setFeedback(null);
+              const ok = await confirmAction({
+                title: 'Konfirmasi Mutasi Stok',
+                message: `Pindahkan ${mutQty} unit barang dari rak asal ke rak tujuan?`,
+                confirmLabel: 'Ya, Mutasi',
+                danger: false,
+              });
+              if (!ok) return;
+              setSubmitting(true);
+              const res = await submitMutation({
+                materialId: mutMatId,
+                fromRackId: mutFromRackId,
+                fromStorlocId: mutStorlocId,
+                toRackId: mutToRackId,
+                toStorlocId: racksById.get(mutToRackId)?.storloc_id ?? mutStorlocId,
+                plantCode: mutPlantCode,
+                qty: Number(mutQty),
+                reason: mutReason,
+              });
+              setSubmitting(false);
+              if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Mutasi gagal.' });
+              else {
+                setMutQty('1');
+                setMutReason('');
+                setFeedback({ ok: true, msg: 'Mutasi stok antar rak berhasil dicatat.' });
+              }
+            }}
+          >
+            <div className="grid gap-3 md:grid-cols-2">
+              <ClaySearchSelect
+                label="Kode Barang"
+                value={mutMatId}
+                options={materialOptions}
+                onChange={(v) => {
+                  setMutMatId(v);
+                  const mat = materialsById.get(v);
+                  if (mat) {
+                    setMutStorlocId(mat.default_storloc_id);
+                    setMutPlantCode(mat.plant_code);
+                  }
+                }}
+              />
+              <ClaySearchSelect label="StorLoc" value={mutStorlocId} options={storlocOptions} onChange={setMutStorlocId} />
+              <ClaySearchSelect label="Plant" value={mutPlantCode} options={plantOptions} onChange={setMutPlantCode} />
+              <div>
+                <ClaySearchSelect
+                  label="Rak Asal"
+                  value={mutFromRackId}
+                  options={rackOptions}
+                  onChange={(v) => {
+                    setMutFromRackId(v);
+                    const rk = racksById.get(v);
+                    if (rk) setMutStorlocId(rk.storloc_id);
+                  }}
+                />
+                {/* Stok tersedia ditampilkan di bawah form Rak Asal */}
+                <p className="mt-1.5 rounded-xl bg-[#E8F6F0] px-3 py-1.5 text-xs font-bold text-[#0B5E3B]">
+                  Stok tersedia di Rak Asal:{' '}
+                  <strong className="text-[#2E7D32]">
+                    {mutAvailable} {mutSelectedMat?.unit ?? ''}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            {/* Rak Tujuan + Tombol Scan Rak Tujuan di sebelah kanan form */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">
+                Rak Tujuan
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+                <div className="flex-1">
+                  <ClaySearchSelect
+                    placeholder="Cari & pilih Rak Tujuan..."
+                    value={mutToRackId}
+                    options={rackOptions}
+                    onChange={setMutToRackId}
+                  />
+                </div>
+                <ClayButton
+                  variant="dark"
+                  onClick={() => setScanTarget({ mode: 'mut_to_rack' })}
+                  className="shrink-0 px-4 text-xs"
+                >
+                  <QrCode className="h-4 w-4" />
+                  Scan Rak Tujuan
+                </ClayButton>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <ClayInput label="Jumlah Qty Mutasi" type="number" min={1} value={mutQty} onChange={(e) => setMutQty(e.target.value)} />
+              <ClayInput
+                label="Alasan Mutasi (Wajib)"
+                placeholder="Contoh: Penataan ulang rak fast-moving"
+                value={mutReason}
+                onChange={(e) => setMutReason(e.target.value)}
+              />
+            </div>
+
+            {operatorReadonlyBanner()}
+            <ClayButton type="submit" variant="primary" fullWidth size="lg" disabled={submitting}>
+              {submitting ? 'Menyimpan...' : 'Simpan Mutasi Stok'}
+            </ClayButton>
+          </form>
+        </ClayCard>
+      )}
+
+      {/* 4. RETURN (dari No Bonan) */}
+      {tab === 'RETURN' && (
+        <ClayCard className="space-y-4">
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setFeedback(null);
+              const ok = await confirmAction({
+                title: 'Konfirmasi Return Bonan',
+                message: `Simpan pengembalian ${retLines.length} baris material untuk No Bonan ${retNoBonan || '-'}?`,
+                confirmLabel: 'Ya, Simpan Return',
+                danger: false,
+              });
+              if (!ok) return;
+              setSubmitting(true);
+              const res = await submitReturn({
+                noBonan: retNoBonan,
+                reason: retReason,
+                items: retLines.map((l) => ({
+                  materialId: l.materialId,
+                  rackId: l.rackId,
+                  storlocId: l.storlocId,
+                  plantCode: l.plantCode,
+                  qty: Number(l.qty),
+                })),
+              });
+              setSubmitting(false);
+              if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Return gagal disimpan.' });
+              else {
+                setRetLines([makeEmptyLine()]);
+                setRetReason('');
+                setRetNoBonan('');
+                setFeedback({ ok: true, msg: 'Return produksi berhasil dikembalikan ke rak asal Bonan.' });
+              }
+            }}
+          >
+            <div className="grid gap-3 md:grid-cols-2">
+              <ClaySearchSelect
+                label="Pilih No Bonan"
+                placeholder="Cari & pilih No Bonan..."
+                value={retNoBonan}
+                options={bonanOptions}
+                onChange={(val) => {
+                  setRetNoBonan(val);
+                  const bn = bonans.find((b) => b.no_bonan === val);
+                  if (bn && bn.items.length > 0) {
+                    const first = bn.items.find((it) => it.qty_out - it.qty_returned > 0) ?? bn.items[0];
+                    setRetLines([
+                      {
+                        id: crypto.randomUUID(),
+                        materialId: first.material_id,
+                        rackId: first.rack_id,
+                        storlocId: first.storloc_id,
+                        plantCode: first.plant_code,
+                        qty: '1',
+                      },
+                    ]);
+                  }
+                }}
+              />
+              <div className="rounded-2xl bg-[#E8F6F0] px-4 py-3 text-xs">
+                <p className="font-bold uppercase text-[#4C6B5D]">No SPK (Otomatis dari No Bonan)</p>
+                <p className="mt-0.5 font-mono text-base font-extrabold text-[#0B5E3B]">
+                  {selectedBonan ? selectedBonan.no_spk || 'Tanpa SPK' : '-'}
+                </p>
+              </div>
+            </div>
+
+            {selectedBonan && (
+              <ClayCard variant="mint" padding="sm" className="grid gap-2 sm:grid-cols-3 text-xs">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-[#4C6B5D]">Total Material di-Bon</p>
+                  <p className="text-base font-extrabold text-[#0B5E3B]">
+                    {selectedBonan.items.length} jenis ({selectedBonan.items.reduce((s, it) => s + it.qty_out, 0)} unit)
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-[#4C6B5D]">Sisa Belum Kembali</p>
+                  <p className="text-base font-extrabold text-[#2E7D32]">
+                    {selectedBonan.items.reduce((s, it) => s + (it.qty_out - it.qty_returned), 0)} unit
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-[#4C6B5D]">Penerima Bonan</p>
+                  <p className="font-extrabold text-[#0B5E3B]">{selectedBonan.receiver_name}</p>
+                </div>
+              </ClayCard>
+            )}
+
+            {selectedBonan && (
+              <div className="space-y-3">
+                {retLines.map((line, idx) => {
+                  const selectedKey = line.materialId && line.rackId ? `${line.materialId}::${line.rackId}` : '';
+                  const bonItem = selectedBonan.items.find(
+                    (it) => it.material_id === line.materialId && it.rack_id === line.rackId
+                  );
+                  const maxRem = bonItem ? bonItem.qty_out - bonItem.qty_returned : 0;
+                  const rk = racksById.get(line.rackId);
+                  const sl = storlocsById.get(line.storlocId);
+
+                  return (
+                    <div key={line.id} className="space-y-3 rounded-3xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="rounded-full bg-[#0B5E3B] px-3 py-1 text-xs font-extrabold text-white">
+                          Item Return #{idx + 1}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <ClayButton
+                            variant="mint"
+                            onClick={() => setScanTarget({ mode: 'return', lineId: line.id })}
+                            className="min-h-[42px] px-3 text-xs"
+                          >
+                            <QrCode className="h-4 w-4" />
+                            Scan Label Material QR
+                          </ClayButton>
+                          {retLines.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setRetLines((prev) => prev.filter((x) => x.id !== line.id))}
+                              className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FDECEC] text-[#C62828]"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <ClaySearchSelect
+                        label="Kode Barang (Dari No Bonan)"
+                        value={selectedKey}
+                        options={returnMaterialOptions}
+                        onChange={(combo) => {
+                          const [mId, rId] = combo.split('::');
+                          const bi = selectedBonan.items.find((it) => it.material_id === mId && it.rack_id === rId);
+                          if (bi) {
+                            setRetLines((prev) =>
+                              prev.map((l) =>
+                                l.id === line.id
+                                  ? {
+                                      ...l,
+                                      materialId: bi.material_id,
+                                      rackId: bi.rack_id,
+                                      storlocId: bi.storloc_id,
+                                      plantCode: bi.plant_code,
+                                      qty: '1',
+                                    }
+                                  : l
+                              )
+                            );
+                          }
+                        }}
+                      />
+
+                      <div className="grid gap-2 rounded-2xl bg-white p-3 text-xs sm:grid-cols-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Rak Asal (Otomatis)</span>
+                          <p className="font-extrabold text-[#0B5E3B]">{rk?.code ?? '-'}</p>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">StorLoc (Otomatis)</span>
+                          <p className="font-extrabold text-[#0B5E3B]">{sl ? `${sl.code} — ${sl.name}` : '-'}</p>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Plant (Otomatis)</span>
+                          <p className="font-extrabold text-[#0B5E3B]">{line.plantCode || '-'}</p>
+                        </div>
+                      </div>
+
+                      <ClayInput
+                        label={`Jumlah Qty Dikembalikan (Maks. Sisa Bonan: ${maxRem})`}
+                        type="number"
+                        min={1}
+                        max={Math.max(1, maxRem)}
+                        value={line.qty}
+                        onChange={(e) =>
+                          setRetLines((prev) => prev.map((l) => (l.id === line.id ? { ...l, qty: e.target.value } : l)))
+                        }
+                      />
+                    </div>
+                  );
+                })}
+
+                {selectedBonan.items.length > 1 && (
+                  <ClayButton
+                    variant="white"
+                    fullWidth
+                    onClick={() => setRetLines((prev) => [...prev, makeEmptyLine()])}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Tambahkan Material dari Bonan Ini
+                  </ClayButton>
+                )}
+              </div>
+            )}
+
+            <ClayTextarea
+              label="Alasan Pengembalian (Wajib)"
+              placeholder="Contoh: Sisa pemakaian PM mesin Line 2..."
+              value={retReason}
+              onChange={(e) => setRetReason(e.target.value)}
+            />
+            {operatorReadonlyBanner('Nama Operator Penerima')}
+            <ClayButton type="submit" variant="primary" fullWidth size="lg" disabled={submitting || !retNoBonan}>
+              {submitting ? 'Menyimpan...' : 'Simpan Return Produksi'}
+            </ClayButton>
+          </form>
+        </ClayCard>
+      )}
+
+      {/* 5. ADJUST (Khusus Admin & Pengawas) */}
+      {tab === 'ADJUST' && permissions.canAdjust && (
+        <ClayCard className="space-y-4">
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setFeedback(null);
+              const ok = await confirmAction({
+                title: 'Konfirmasi ADJUST Stok',
+                message: `Apakah Anda yakin ingin menyesuaikan saldo stok untuk ${adjLines.length} baris material?`,
+                confirmLabel: 'Ya, Simpan ADJUST',
+                danger: true,
+              });
+              if (!ok) return;
+              setSubmitting(true);
+              const res = await submitBatchAdjust(
+                adjLines.map((l) => ({
+                  materialId: l.materialId,
+                  rackId: l.rackId,
+                  storlocId: l.storlocId,
+                  plantCode: l.plantCode,
+                  qty: Number(l.qty),
+                })),
+                adjNotes
+              );
+              setSubmitting(false);
+              if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Adjust gagal.' });
+              else {
+                setAdjLines([makeEmptyLine(plants[0]?.code ?? 'P101')]);
+                setAdjNotes('');
+                setFeedback({ ok: true, msg: 'Penyesuaian stok (ADJUST) berhasil disimpan.' });
+              }
+            }}
+          >
+            {renderMultiItemRows('adjust', adjLines, setAdjLines)}
+            <ClayTextarea
+              label="Catatan (Opsional)"
+              placeholder="Catatan hasil opname / penyesuaian..."
+              value={adjNotes}
+              onChange={(e) => setAdjNotes(e.target.value)}
+            />
+            {operatorReadonlyBanner()}
+            <ClayButton type="submit" variant="dark" fullWidth size="lg" disabled={submitting}>
+              {submitting ? 'Menyimpan...' : 'Simpan ADJUST Stok'}
+            </ClayButton>
+          </form>
+        </ClayCard>
+      )}
+
+      {/* 6. RIWAYAT */}
+      {tab === 'HISTORY' && (
+        <ClayCard className="space-y-3">
+          <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+            Audit Riwayat Transaksi ({sortedTransactions.length})
+          </h2>
+          <div className="grid gap-2.5 md:grid-cols-2">
+            {sortedTransactions.map((tx) => {
+              const mat = materialsById.get(tx.material_id);
+              const fromRack = tx.from_rack_id ? racksById.get(tx.from_rack_id) : undefined;
+              const toRack = tx.to_rack_id ? racksById.get(tx.to_rack_id) : undefined;
+              const canUndo = permissions.canUndo && tx.tx_type !== 'UNDO' && tx.is_undone !== 1;
+              return (
+                <div key={tx.id} className="rounded-2xl border border-[#A7D7C5]/60 bg-[#F5FBF8] p-3.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-[#0B5E3B] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                          {tx.tx_type}
+                        </span>
+                        <span className="font-mono font-extrabold text-[#2E7D32]">{mat?.code ?? tx.material_id}</span>
+                        {tx.no_bonan && (
+                          <span className="rounded-full bg-[#E8F6F0] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0B5E3B]">
+                            Bonan: {tx.no_bonan}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-extrabold text-[#0B5E3B]">{mat?.name ?? '-'}</p>
+                      <p className="text-[#4C6B5D]">
+                        {fromRack ? `Dari ${fromRack.code}` : ''} {toRack ? `→ Ke ${toRack.code}` : ''} • Qty:{' '}
+                        <strong>{tx.qty}</strong> ({tx.stock_before} → {tx.stock_after})
+                      </p>
+                      {(tx.receiver_name || tx.pic_name) && (
+                        <p className="text-[#4C6B5D]">
+                          Penerima: <strong>{tx.receiver_name || '-'}</strong> • PJ: <strong>{tx.pic_name || '-'}</strong>
+                        </p>
+                      )}
+                      {(tx.no_mesin || tx.department_name) && (
+                        <p className="text-[#4C6B5D]">
+                          {tx.no_mesin ? (
+                            <>
+                              Mesin: <strong>{tx.no_mesin}</strong>
+                              {tx.department_name ? ' • ' : ''}
+                            </>
+                          ) : null}
+                          {tx.department_name ? (
+                            <>
+                              Dept: <strong>{tx.department_name}</strong>
+                            </>
+                          ) : null}
+                        </p>
+                      )}
+                      <p className="text-[#4C6B5D]">
+                        Operator: <strong>{tx.operator_name}</strong> ({tx.operator_nik}) •{' '}
+                        {new Date(tx.created_at).toLocaleString('id-ID')}
+                      </p>
+                      {tx.reason && <p className="italic text-[#4C6B5D]">"{tx.reason}"</p>}
+                    </div>
+                    {canUndo && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: 'Konfirmasi Undo Transaksi',
+                            message: `Apakah Anda yakin ingin membatalkan (Undo) transaksi ${tx.tx_type} sebanyak ${tx.qty}? Saldo stok akan dikembalikan otomatis.`,
+                            confirmLabel: 'Ya, Undo',
+                            danger: true,
+                          });
+                          if (!ok) return;
+                          const r = await undoTransaction(tx.id);
+                          setFeedback(
+                            r.ok
+                              ? { ok: true, msg: 'Transaksi berhasil dibatalkan (Undo).' }
+                              : { ok: false, msg: r.error || 'Gagal Undo.' }
+                          );
+                        }}
+                        className="shrink-0 rounded-xl bg-white px-3 py-2 text-xs font-extrabold text-[#0B5E3B] shadow-xs"
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </ClayCard>
+      )}
+
+      {/* 6. STOCK OPNAME / CYCLE COUNT (Admin & Pengawas) */}
+      {tab === 'OPNAME' && permissions.canAdjust && (() => {
+        const rackStocks = opnameRackId ? stocks.filter((s) => s.rack_id === opnameRackId) : [];
+        const changedLines = rackStocks
+          .map((s) => {
+            const raw = opnameCounts[s.id];
+            if (raw === undefined || raw.trim() === '') return null;
+            const physical = Math.max(0, Math.floor(Number(raw)));
+            if (!Number.isFinite(physical) || physical === s.qty) return null;
+            return { stock: s, physical, diff: physical - s.qty };
+          })
+          .filter((x): x is { stock: (typeof rackStocks)[number]; physical: number; diff: number } => Boolean(x));
+
+        return (
+          <ClayCard className="space-y-4">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                  Stock Opname / Cycle Count per Rak
+                </h2>
+                <p className="text-[11px] text-[#4C6B5D]">
+                  Pilih rak, masukkan hasil hitung fisik, lalu terapkan penyesuaian massal (1 klik).
+                </p>
+              </div>
+              {changedLines.length > 0 && (
+                <span className="rounded-full bg-[#FFF5D9] px-3 py-1 text-xs font-extrabold text-[#7A4B00]">
+                  {changedLines.length} item berselisih
+                </span>
+              )}
+            </div>
+
+            <ClaySearchSelect
+              label="Pilih Rak untuk Stock Opname"
+              placeholder="Cari kode rak (misal A1, B2)..."
+              value={opnameRackId}
+              options={rackOptions}
+              onChange={(val) => {
+                setOpnameRackId(val);
+                const nextCounts: Record<string, string> = {};
+                stocks
+                  .filter((s) => s.rack_id === val)
+                  .forEach((s) => {
+                    nextCounts[s.id] = String(s.qty);
+                  });
+                setOpnameCounts(nextCounts);
+              }}
+            />
+
+            {opnameRackId && rackStocks.length === 0 && (
+              <p className="rounded-2xl bg-[#F5FBF8] p-4 text-center text-xs font-semibold text-[#4C6B5D]">
+                Belum ada catatan stok sistem pada rak ini. Gunakan tab Goods Receipt untuk menambahkan stok baru.
+              </p>
+            )}
+
+            {rackStocks.length > 0 && (
+              <div className="space-y-2.5">
+                {rackStocks.map((s) => {
+                  const mat = materialsById.get(s.material_id);
+                  const sl = storlocsById.get(s.storloc_id);
+                  const valStr = opnameCounts[s.id] ?? String(s.qty);
+                  const physical = valStr.trim() === '' ? s.qty : Math.max(0, Math.floor(Number(valStr) || 0));
+                  const diff = physical - s.qty;
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex flex-col justify-between gap-2 rounded-2xl border border-[#A7D7C5]/60 bg-[#F5FBF8] p-3 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-xs font-extrabold text-[#0B5E3B]">
+                            {mat?.code ?? s.material_id}
+                          </span>
+                          <span
+                            className="rounded px-1.5 py-0.5 font-mono text-[10px] font-black text-white"
+                            style={{ backgroundColor: sl?.color || '#2E7D32' }}
+                          >
+                            {sl?.code ?? '-'}
+                          </span>
+                          <span className="rounded bg-[#0B5E3B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                            {s.plant_code}
+                          </span>
+                        </div>
+                        <p className="truncate text-xs font-bold text-[#0B5E3B]">{mat?.name ?? '-'}</p>
+                        <p className="text-[11px] text-[#4C6B5D]">
+                          Stok Sistem: <strong>{s.qty}</strong> {mat?.unit ?? ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-28">
+                          <ClayInput
+                            label="Qty Fisik"
+                            type="number"
+                            min={0}
+                            value={valStr}
+                            onChange={(e) => setOpnameCounts((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                          />
+                        </div>
+                        <span
+                          className={`mt-5 rounded-xl px-2.5 py-1.5 font-mono text-xs font-extrabold ${
+                            diff === 0
+                              ? 'bg-[#E8F6F0] text-[#0B5E3B]'
+                              : diff > 0
+                                ? 'bg-[#E3F2FD] text-[#0D47A1]'
+                                : 'bg-[#FDECEC] text-[#C62828]'
+                          }`}
+                        >
+                          {diff > 0 ? `+${diff}` : diff}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <ClayTextarea
+                  label="Catatan Stock Opname (Opsional)"
+                  placeholder="Misal: Cycle count mingguan rak A1..."
+                  value={opnameNotes}
+                  onChange={(e) => setOpnameNotes(e.target.value)}
+                />
+
+                {operatorReadonlyBanner('Supervisor Stock Opname')}
+
+                <ClayButton
+                  variant="primary"
+                  fullWidth
+                  size="lg"
+                  disabled={submitting || changedLines.length === 0}
+                  onClick={async () => {
+                    const ok = await confirmAction({
+                      title: 'Konfirmasi Simpan Stock Opname',
+                      message: `Terapkan hasil Stock Opname dan sesuaikan saldo untuk ${changedLines.length} material yang berubah?`,
+                      confirmLabel: 'Ya, Simpan Opname',
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    setSubmitting(true);
+                    const res = await submitBatchAdjust(
+                      changedLines.map(({ stock, physical }) => ({
+                        materialId: stock.material_id,
+                        rackId: stock.rack_id,
+                        storlocId: stock.storloc_id,
+                        plantCode: stock.plant_code,
+                        qty: physical,
+                      })),
+                      opnameNotes.trim() || `Stock Opname Rak ${racksById.get(opnameRackId)?.code ?? opnameRackId}`
+                    );
+                    setSubmitting(false);
+                    if (!res.ok) {
+                      setFeedback({ ok: false, msg: res.error || 'Stock Opname gagal disimpan.' });
+                    } else {
+                      setOpnameNotes('');
+                      setFeedback({
+                        ok: true,
+                        msg: `Stock Opname selesai: ${changedLines.length} item disesuaikan ke stok fisik.`,
+                      });
+                    }
+                  }}
+                >
+                  {submitting
+                    ? 'Menyimpan Opname...'
+                    : changedLines.length > 0
+                      ? `Terapkan Penyesuaian Opname (${changedLines.length} Item)`
+                      : 'Semua Qty Fisik Sama dengan Sistem'}
+                </ClayButton>
+              </div>
+            )}
+          </ClayCard>
+        );
+      })()}
+
+      <ScannerModal
+        open={Boolean(scanTarget)}
+        pickMode={scanTarget?.mode === 'mut_to_rack' ? 'rack' : 'label'}
+        title={scanTarget?.mode === 'mut_to_rack' ? 'Scan QR Rak Tujuan' : 'Scan Label Material QR'}
+        onClose={() => setScanTarget(null)}
+        onOpenMaterial={() => {}}
+        onOpenRack={() => {}}
+        onPickResult={handleScanPicked}
+      />
+    </div>
+  );
+};

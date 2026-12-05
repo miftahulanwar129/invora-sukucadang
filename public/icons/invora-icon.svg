@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B5E3B"/>
+      <stop offset="100%" stop-color="#2E7D32"/>
+    </linearGradient>
+    <linearGradient id="clayBox" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#A7D7C5"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="124" fill="url(#bg)"/>
+  <rect x="44" y="44" width="424" height="424" rx="100" stroke="#A7D7C5" stroke-opacity="0.35" stroke-width="8"/>
+  <rect x="116" y="132" width="280" height="248" rx="56" fill="url(#clayBox)"/>
+  <path d="M180 218H332M180 264H284M180 310H244" stroke="#0B5E3B" stroke-width="24" stroke-linecap="round"/>
+  <circle cx="332" cy="306" r="32" fill="#2E7D32"/>
+  <path d="M318 306L328 316L348 294" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

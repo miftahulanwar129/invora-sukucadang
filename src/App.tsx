@@ -1,0 +1,215 @@
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
+import { BottomNav, type NavTab } from './components/clay/BottomNav';
+import { GooeyNotification } from './components/clay/GooeyNotification';
+import { ForcePasswordModal } from './components/ForcePasswordModal';
+import { MaterialDetailModal } from './components/MaterialDetailModal';
+import { RackDetailModal } from './components/RackDetailModal';
+import { ScannerModal } from './components/ScannerModal';
+import { InvoraProvider, useInvora } from './lib/store';
+import { AuthPage } from './pages/AuthPage';
+import { BinLocPage } from './pages/BinLocPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { MorePage } from './pages/MorePage';
+import { ProfilePage } from './pages/ProfilePage';
+import type { PageKey, TxType } from './types/invora';
+
+const DatabasePage = lazy(() => import('./pages/DatabasePage').then((m) => ({ default: m.DatabasePage })));
+const HandoverPage = lazy(() => import('./pages/HandoverPage').then((m) => ({ default: m.HandoverPage })));
+const LabelsPage = lazy(() => import('./pages/LabelsPage').then((m) => ({ default: m.LabelsPage })));
+const TransactionsPage = lazy(() => import('./pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })));
+
+const PageSkeleton: React.FC = () => (
+  <div className="space-y-4 animate-pulse">
+    <div className="clay-card h-24 w-full" />
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="clay-card h-20" />
+      <div className="clay-card h-20" />
+      <div className="clay-card h-20" />
+      <div className="clay-card h-20" />
+    </div>
+    <div className="clay-card h-56 w-full" />
+  </div>
+);
+
+const InvoraShell: React.FC = () => {
+  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme } = useInvora();
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
+  const [activeRackId, setActiveRackId] = useState<string | null>(null);
+
+  const [txPresetType, setTxPresetType] = useState<Exclude<TxType, 'UNDO'>>('IN');
+  const [txPresetMaterialId, setTxPresetMaterialId] = useState<string>('');
+  const [labelPresetMaterialId, setLabelPresetMaterialId] = useState<string>('');
+
+  useEffect(() => {
+    if (!role) return;
+    if (pageAccess[activeTab] === 'none') {
+      const order: PageKey[] = ['home', 'binloc', 'transactions', 'handover', 'labels', 'database', 'profile', 'more'];
+      const fallback = order.find((k) => pageAccess[k] !== 'none') ?? 'home';
+      setActiveTab(fallback);
+    }
+  }, [activeTab, pageAccess, role]);
+
+  if (!isReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+        <div className="clay-card p-6 text-center">
+          <p className="text-lg font-extrabold text-[#0B5E3B]">INVORA</p>
+          <p className="mt-1 text-xs text-[#4C6B5D]">Menyiapkan database lokal & sinkronisasi...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!role) {
+    return <AuthPage />;
+  }
+
+  const activeMaterial = activeMaterialId ? materials.find((m) => m.id === activeMaterialId) ?? null : null;
+  const activeRack = activeRackId ? racks.find((r) => r.id === activeRackId) ?? null : null;
+
+  const handleQuickTransaction = (materialId: string, txType: Exclude<TxType, 'UNDO'>) => {
+    setActiveMaterialId(null);
+    setTxPresetMaterialId(materialId);
+    setTxPresetType(txType);
+    setActiveTab('transactions');
+  };
+
+  const handleQuickLabel = (materialId: string) => {
+    setActiveMaterialId(null);
+    setLabelPresetMaterialId(materialId);
+    setActiveTab('labels');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FFFFFF] pb-36 lg:pb-10 lg:pl-68">
+      {/* Mobile Top Brand Bar dengan Logo Mayora (selalu tampil di smartphone) */}
+      <header className="no-print sticky top-0 z-30 px-3.5 pt-3 lg:hidden">
+        <div className="clay-card flex items-center justify-between gap-2 px-3 py-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white keep-light p-1 shadow-xs">
+              <img src="/mayora-logo.png" alt="Logo Mayora" className="h-full w-full object-contain" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-[9px] font-extrabold uppercase tracking-widest text-[#4C6B5D]">
+                Dellifood Corpindo
+              </p>
+              <p className="text-sm font-extrabold tracking-tight text-[#0B5E3B]">INVORA</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+            className="flex h-9 items-center gap-1.5 rounded-xl bg-[#E8F6F0] px-2.5 text-[11px] font-extrabold text-[#0B5E3B] active:scale-95"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4 text-[#FFD180]" /> : <Moon className="h-4 w-4" />}
+            {theme === 'dark' ? 'Terang' : 'Gelap'}
+          </button>
+        </div>
+      </header>
+
+      {/* Full-width responsif pada tablet & desktop tanpa menyisakan ruang kosong berlebih */}
+      <main className="w-full max-w-none px-3.5 pt-3 sm:px-6 sm:pt-5 lg:px-8 lg:pt-6">
+        {activeTab === 'home' && pageAccess.home !== 'none' && (
+          <DashboardPage
+            onOpenMaterial={(id) => setActiveMaterialId(id)}
+            onGoTransaction={(type) => {
+              if (pageAccess.transactions === 'none') return;
+              setTxPresetType(type);
+              setActiveTab('transactions');
+            }}
+            onGoHandover={() => pageAccess.handover !== 'none' && setActiveTab('handover')}
+            onGoLabels={() => pageAccess.labels !== 'none' && setActiveTab('labels')}
+            onGoBinLoc={() => pageAccess.binloc !== 'none' && setActiveTab('binloc')}
+            onGoDatabase={() => pageAccess.database !== 'none' && setActiveTab('database')}
+            onGoProfile={() => pageAccess.profile !== 'none' && setActiveTab('profile')}
+          />
+        )}
+
+        {activeTab === 'binloc' && pageAccess.binloc !== 'none' && (
+          <BinLocPage
+            onOpenMaterial={(id) => setActiveMaterialId(id)}
+            onOpenRack={(id) => setActiveRackId(id)}
+            onOpenScanner={() => setScannerOpen(true)}
+          />
+        )}
+
+        <Suspense fallback={<PageSkeleton />}>
+          {activeTab === 'transactions' && pageAccess.transactions !== 'none' && (
+            <TransactionsPage initialType={txPresetType} initialMaterialId={txPresetMaterialId} />
+          )}
+
+          {activeTab === 'handover' && pageAccess.handover !== 'none' && <HandoverPage />}
+
+          {activeTab === 'labels' && pageAccess.labels !== 'none' && <LabelsPage initialMaterialId={labelPresetMaterialId} />}
+
+          {activeTab === 'database' && pageAccess.database !== 'none' && <DatabasePage />}
+        </Suspense>
+
+        {activeTab === 'profile' && pageAccess.profile !== 'none' && <ProfilePage />}
+
+        {activeTab === 'more' && pageAccess.more !== 'none' && (
+          <MorePage
+            onGoHandover={() => pageAccess.handover !== 'none' && setActiveTab('handover')}
+            onGoLabels={() => pageAccess.labels !== 'none' && setActiveTab('labels')}
+            onGoDatabase={() => pageAccess.database !== 'none' && setActiveTab('database')}
+            onGoProfile={() => pageAccess.profile !== 'none' && setActiveTab('profile')}
+          />
+        )}
+      </main>
+
+      <BottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onOpenScan={() => setScannerOpen(true)}
+        isGuest={role === 'guest'}
+        pageAccess={pageAccess}
+        userName={currentUser?.name}
+        userRole={currentUser?.role}
+      />
+
+      <ScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onOpenMaterial={(id) => setActiveMaterialId(id)}
+        onOpenRack={(id) => setActiveRackId(id)}
+      />
+
+      <MaterialDetailModal
+        material={activeMaterial}
+        onClose={() => setActiveMaterialId(null)}
+        onQuickTransaction={handleQuickTransaction}
+        onQuickLabel={handleQuickLabel}
+        onSelectRack={(rId) => {
+          setActiveMaterialId(null);
+          setActiveRackId(rId);
+        }}
+      />
+
+      <RackDetailModal
+        rack={activeRack}
+        onClose={() => setActiveRackId(null)}
+        onSelectMaterial={(mId) => {
+          setActiveRackId(null);
+          setActiveMaterialId(mId);
+        }}
+      />
+
+      <ForcePasswordModal />
+    </div>
+  );
+};
+
+export function App() {
+  return (
+    <InvoraProvider>
+      <InvoraShell />
+      <GooeyNotification />
+    </InvoraProvider>
+  );
+}
+
+export default App;

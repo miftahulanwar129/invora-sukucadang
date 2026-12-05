@@ -1,0 +1,39 @@
+{
+  "name": "invora-wms",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply invora-alpa1 --local && wrangler d1 migrations apply invora-alpa2 --local && wrangler d1 migrations apply invora-alpa3 --local && wrangler d1 migrations apply invora-alpa4 --local && wrangler d1 migrations apply invora-alpa5 --local && wrangler d1 migrations apply invora-alpa6 --local && wrangler d1 migrations apply invora-alpa7 --local && wrangler d1 migrations apply invora-alpa8 --local && wrangler d1 migrations apply invora-alpa9 --local && wrangler d1 migrations apply invora-alpa10 --local",
+    "db:migrate:remote": "wrangler d1 migrations apply invora-alpa1 --remote && wrangler d1 migrations apply invora-alpa2 --remote && wrangler d1 migrations apply invora-alpa3 --remote && wrangler d1 migrations apply invora-alpa4 --remote && wrangler d1 migrations apply invora-alpa5 --remote && wrangler d1 migrations apply invora-alpa6 --remote && wrangler d1 migrations apply invora-alpa7 --remote && wrangler d1 migrations apply invora-alpa8 --remote && wrangler d1 migrations apply invora-alpa9 --remote && wrangler d1 migrations apply invora-alpa10 --remote",
+    "deploy": "vite build && wrangler deploy"
+  },
+  "dependencies": {
+    "dexie": "^4.0.11",
+    "exceljs": "^4.4.0",
+    "hono": "^4.7.10",
+    "html5-qrcode": "^2.3.8",
+    "lucide-react": "^0.487.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.0.10",
+    "@cloudflare/workers-types": "^5.0.0",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "wrangler": "^4.14.1"
+  }
+}

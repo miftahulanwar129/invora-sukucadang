@@ -1,0 +1,26 @@
+{
+  "name": "INVORA — Dellifood Sentosa Corpindo",
+  "short_name": "INVORA",
+  "description": "Aplikasi PWA Inventory Management System gudang sparepart Dellifood Sentosa Corpindo.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B5E3B",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icons/invora-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/invora-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

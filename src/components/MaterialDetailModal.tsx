@@ -25,7 +25,6 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   const {
     permissions,
     pageAccess,
-    plants,
     categories,
     storlocs,
     favoriteIds,
@@ -51,7 +50,6 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   const status = getMaterialStockHealth(material.id);
   const rows = getMaterialStockRows(material.id);
   const jalurs = getMaterialJalurStocks(material.id);
-  const plant = plants.find((p) => p.code === material.plant_code);
   const category = categories.find((c) => c.id === material.category_id);
   const defaultStorloc = storlocs.find((s) => s.id === material.default_storloc_id);
   const isFav = favoriteIds.includes(material.id);
@@ -66,7 +64,7 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
             </span>
             <h3 className="mt-1.5 text-lg font-extrabold leading-snug text-[#0B5E3B]">{material.name}</h3>
             <p className="text-xs font-semibold text-[#4C6B5D]">
-              {category?.name ?? '-'} • {plant?.code ?? material.plant_code} • {defaultStorloc?.name ?? '-'}
+              {category?.name ?? '-'} • {defaultStorloc?.name ?? '-'}
             </p>
           </div>
           <div className="flex items-center gap-2">

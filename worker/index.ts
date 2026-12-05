@@ -1620,7 +1620,7 @@ app.post('/api/labels/batch', async (c) => {
       storloc_id: storloc.id,
       storloc_code: storloc.code,
       storloc_name: storloc.name,
-      plant_code: material.plant_code || 'P101',
+      plant_code: (item.plantCode ?? '').trim().toUpperCase() || material.plant_code || 'P101',
       qty,
       requester_name: requesterName,
       notes: (item.notes ?? '').trim(),
@@ -1816,7 +1816,8 @@ app.post('/api/db/materials', async (c) => {
 
   const aliases = Array.isArray(body.aliases) ? body.aliases : [];
   const catId = body.category_id || 'cat-1';
-  const plantCode = body.plant_code || 'P101';
+  const fallbackPlant = await c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>();
+  const plantCode = (body.plant_code ?? '').trim().toUpperCase() || fallbackPlant?.code || 'P101';
   const storlocId = body.default_storloc_id || 'sl-mek';
 
   if (dup) {
@@ -1899,7 +1900,8 @@ app.put('/api/db/materials/:id', async (c) => {
 
   const aliases = Array.isArray(body.aliases) ? body.aliases : [];
   const catId = body.category_id || 'cat-1';
-  const plantCode = body.plant_code || 'P101';
+  const fallbackPlant = await c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>();
+  const plantCode = (body.plant_code ?? '').trim().toUpperCase() || fallbackPlant?.code || 'P101';
   const storlocId = body.default_storloc_id || 'sl-mek';
 
   await c.env.ALPA1.prepare(

@@ -117,7 +117,6 @@ export const DatabasePage: React.FC = () => {
   const [matUnit, setMatUnit] = useState('PCS');
   const [matAliases, setMatAliases] = useState('');
   const [matCatId, setMatCatId] = useState(categories[0]?.id ?? 'cat-1');
-  const [matPlantCode, setMatPlantCode] = useState(plants[0]?.code ?? 'P101');
   const [matStorlocId, setMatStorlocId] = useState(storlocs[0]?.id ?? 'sl-mek');
   const [matMin, setMatMin] = useState('');
   const [matMax, setMatMax] = useState('');
@@ -187,7 +186,6 @@ export const DatabasePage: React.FC = () => {
     setMatUnit('PCS');
     setMatAliases('');
     setMatCatId(categories[0]?.id ?? 'cat-1');
-    setMatPlantCode(plants[0]?.code ?? 'P101');
     setMatStorlocId(storlocs[0]?.id ?? 'sl-mek');
     setMatMin('');
     setMatMax('');
@@ -261,7 +259,6 @@ export const DatabasePage: React.FC = () => {
           unit: 'PCS',
           aliases: 'laher 6304,bearing',
           category_id: categories[0]?.id ?? 'cat-1',
-          plant_code: plants[0]?.code ?? 'P101',
           default_storloc_id: storlocs[0]?.id ?? 'sl-mek',
           min_stock: 5,
           max_stock: 50,
@@ -321,7 +318,6 @@ export const DatabasePage: React.FC = () => {
             unit: String(r.unit ?? r.satuan ?? r.Satuan ?? 'PCS'),
             aliases: String(r.aliases ?? '').split(',').map((s) => s.trim()).filter(Boolean),
             category_id: String(r.category_id ?? categories[0]?.id ?? 'cat-1'),
-            plant_code: String(r.plant_code ?? plants[0]?.code ?? 'P101'),
             default_storloc_id: String(r.default_storloc_id ?? storlocs[0]?.id ?? 'sl-mek'),
             min_stock: parseLimitInput(r.min_stock ?? r.stok_min),
             max_stock: parseLimitInput(r.max_stock ?? r.stok_max),
@@ -600,7 +596,6 @@ export const DatabasePage: React.FC = () => {
                   unit: matUnit,
                   aliases: matAliases.split(',').map((s) => s.trim()).filter(Boolean),
                   category_id: matCatId,
-                  plant_code: matPlantCode,
                   default_storloc_id: matStorlocId,
                   min_stock: parseLimitInput(matMin),
                   max_stock: parseLimitInput(matMax),
@@ -640,18 +635,11 @@ export const DatabasePage: React.FC = () => {
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </ClaySelect>
-              <div className="grid grid-cols-2 gap-2.5">
-                <ClaySelect label="Plant" value={matPlantCode} onChange={(e) => setMatPlantCode(e.target.value)}>
-                  {plants.map((p) => (
-                    <option key={p.code} value={p.code}>{p.code} — {p.name}</option>
-                  ))}
-                </ClaySelect>
-                <ClaySelect label="StorLoc Default" value={matStorlocId} onChange={(e) => setMatStorlocId(e.target.value)}>
-                  {storlocs.map((s) => (
-                    <option key={s.id} value={s.id}>{s.code}</option>
-                  ))}
-                </ClaySelect>
-              </div>
+              <ClaySelect label="StorLoc Default" value={matStorlocId} onChange={(e) => setMatStorlocId(e.target.value)}>
+                {storlocs.map((s) => (
+                  <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
+                ))}
+              </ClaySelect>
               <ClayInput label="Alias Pencarian (Opsional)" placeholder="laher, klaher" value={matAliases} onChange={(e) => setMatAliases(e.target.value)} />
               <ClayButton type="submit" variant={editingId ? 'dark' : 'primary'} fullWidth>
                 {editingId ? 'Simpan Perubahan Barang' : 'Simpan Barang'}
@@ -1240,7 +1228,7 @@ export const DatabasePage: React.FC = () => {
                         <p className="font-mono font-extrabold text-[#2E7D32]">{m.code}</p>
                         <p className="truncate font-extrabold text-[#0B5E3B]">{m.name}</p>
                         <p className="text-[#4C6B5D]">
-                          Satuan: <strong>{m.unit}</strong> • {categoriesById.get(m.category_id)?.name ?? '-'} • {m.plant_code}
+                          Satuan: <strong>{m.unit}</strong> • {categoriesById.get(m.category_id)?.name ?? '-'}
                           {m.min_stock !== null && m.min_stock !== undefined ? ` • Min: ${m.min_stock}` : ''}
                           {m.max_stock !== null && m.max_stock !== undefined ? ` • Max: ${m.max_stock}` : ''}
                         </p>
@@ -1256,7 +1244,6 @@ export const DatabasePage: React.FC = () => {
                           setMatUnit(m.unit);
                           setMatAliases(m.aliases.join(', '));
                           setMatCatId(m.category_id);
-                          setMatPlantCode(m.plant_code);
                           setMatStorlocId(m.default_storloc_id);
                           setMatMin(m.min_stock !== null && m.min_stock !== undefined ? String(m.min_stock) : '');
                           setMatMax(m.max_stock !== null && m.max_stock !== undefined ? String(m.max_stock) : '');

@@ -61,6 +61,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
   const [selectedPreviewIds, setSelectedPreviewIds] = useState<string[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddMatId, setQuickAddMatId] = useState('');
+  const [labelPlantCode, setLabelPlantCode] = useState(plants[0]?.code ?? 'P101');
   const [rackPlantCode, setRackPlantCode] = useState(plants[0]?.code ?? 'P101');
   const [selectedRackIds, setSelectedRackIds] = useState<string[]>(() => racks.slice(0, 4).map((r) => r.id));
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(() => materials.slice(0, 4).map((m) => m.id));
@@ -71,7 +72,10 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     if (!rackPlantCode && plants[0]?.code) {
       setRackPlantCode(plants[0].code);
     }
-  }, [plants, rackPlantCode]);
+    if (!labelPlantCode && plants[0]?.code) {
+      setLabelPlantCode(plants[0].code);
+    }
+  }, [plants, rackPlantCode, labelPlantCode]);
 
   useEffect(() => {
     if (!previewSeededRef.current && labels.length > 0) {
@@ -93,7 +97,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
       materials.map((m) => ({
         value: m.id,
         label: `${m.code} — ${m.name}`,
-        badge: m.plant_code,
+        badge: m.unit,
         keywords: m.aliases.join(' '),
       })),
     [materials]
@@ -149,7 +153,6 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
   }
 
   const chosenMaterial = materials.find((m) => m.id === materialId);
-  const chosenPlant = plants.find((p) => p.code === chosenMaterial?.plant_code);
 
   const handleAddDraft = () => {
     setFeedback(null);
@@ -170,6 +173,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
       materialId,
       rackId: rackId || undefined,
       storlocId: effectiveStorlocId,
+      plantCode: labelPlantCode || plants[0]?.code || 'P101',
       qty: parsedQty,
       requesterName: requesterName.trim(),
       notes: notes.trim(),
@@ -184,10 +188,11 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     setFeedback(null);
     const itemsToProcess: CreateLabelItemInput[] =
       draftQueue.length > 0
-        ? draftQueue.map(({ materialId: mId, rackId: rId, storlocId: sId, qty: q, requesterName: req, notes: n }) => ({
+        ? draftQueue.map(({ materialId: mId, rackId: rId, storlocId: sId, plantCode: pCode, qty: q, requesterName: req, notes: n }) => ({
             materialId: mId,
             rackId: rId,
             storlocId: sId,
+            plantCode: pCode || labelPlantCode || plants[0]?.code || 'P101',
             qty: q,
             requesterName: req,
             notes: n,
@@ -198,6 +203,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 materialId,
                 rackId: rackId || undefined,
                 storlocId: storlocId || chosenMaterial?.default_storloc_id || storlocs[0]?.id || 'sl-mek',
+                plantCode: labelPlantCode || plants[0]?.code || 'P101',
                 qty: qty.trim() === '' ? 1 : Math.max(0, Math.floor(Number(qty) || 0)),
                 requesterName: requesterName.trim(),
                 notes: notes.trim(),
@@ -434,13 +440,18 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
             </div>
 
             {chosenMaterial && (
-              <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#E8F6F0] p-3 text-xs text-[#0B5E3B]">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Plant (DB)</span>
-                  <p className="font-extrabold">
-                    {chosenPlant?.code ?? chosenMaterial.plant_code} — {chosenPlant?.name ?? ''}
-                  </p>
-                </div>
+              <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[#E8F6F0] p-3 text-xs text-[#0B5E3B] sm:grid-cols-2 sm:items-center">
+                <ClaySelect
+                  label="Plant Label"
+                  value={labelPlantCode}
+                  onChange={(e) => setLabelPlantCode(e.target.value)}
+                >
+                  {plants.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </ClaySelect>
                 <div>
                   <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Operator Pencetak</span>
                   <p className="font-extrabold">

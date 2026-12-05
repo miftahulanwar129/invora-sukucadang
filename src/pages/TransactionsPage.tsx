@@ -168,7 +168,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       materials.map((m) => ({
         value: m.id,
         label: `${m.code} — ${m.name}`,
-        sublabel: `${storlocsById.get(m.default_storloc_id)?.code ?? '-'} • ${m.plant_code}`,
+        sublabel: storlocsById.get(m.default_storloc_id)?.code ?? '-',
         badge: m.unit,
         keywords: m.aliases.join(' '),
       })),

@@ -286,6 +286,7 @@ export interface CreateLabelItemInput {
   materialId: string;
   rackId?: string;
   storlocId?: string;
+  plantCode?: string;
   qty?: number;
   requesterName?: string;
   notes?: string;

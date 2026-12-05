@@ -1,19 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "invora-sukucadang",
-  "main": "worker/index.ts",
   "compatibility_date": "2026-12-04",
-  // Hosting 1 proyek: PWA Frontend (Static Assets) + API (/api/*) dalam 1 Cloudflare Worker (Paket GRATIS, tanpa CORS, tanpa R2)
-  "assets": {
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "observability": {
-    "enabled": true,
-    "traces": {
-      "enabled": true
-    }
-  },
+  // Hosting Cloudflare Pages (PWA) + Pages Functions (/api/* via functions/api/[[path]].ts)
+  // Paket GRATIS Cloudflare, 1 domain (invora-sukucadang.pages.dev), tanpa CORS, tanpa R2
+  "pages_build_output_dir": "dist",
   // 10 Database Cloudflare D1 (Paket Gratis: maks 10 DB, 500 MB/DB, total 5 GB)
   "d1_databases": [
     {

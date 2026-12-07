@@ -137,6 +137,7 @@ export const DatabasePage: React.FC = () => {
 
   // Master Kategori
   const [catName, setCatName] = useState('');
+  const [catColor, setCatColor] = useState('#0B5E3B');
 
   // Master Departement
   const [deptName, setDeptName] = useState('');
@@ -201,6 +202,7 @@ export const DatabasePage: React.FC = () => {
     setSlColor('#2E7D32');
 
     setCatName('');
+    setCatColor('#0B5E3B');
     setDeptName('');
 
     setUserNik('');
@@ -268,7 +270,7 @@ export const DatabasePage: React.FC = () => {
     } else if (tab === 'storlocs') {
       sampleRows = [{ code: 'SL-UTL', name: 'Jalur Utility', color: '#0288D1' }];
     } else if (tab === 'categories') {
-      sampleRows = [{ name: 'Peralatan Bengkel' }];
+      sampleRows = [{ name: 'Peralatan Bengkel', color: '#0288D1' }];
     } else if (tab === 'departments') {
       sampleRows = [{ name: 'Maintenance Utilitas' }];
     } else if (tab === 'users') {
@@ -347,6 +349,7 @@ export const DatabasePage: React.FC = () => {
         res = await importCategories(
           rows.map((r) => ({
             name: String(r.name ?? r.nama_kategori ?? r.NamaKategori ?? ''),
+            color: String(r.color ?? r.warna ?? r.Warna ?? '#0B5E3B'),
           }))
         );
       } else if (tab === 'departments') {
@@ -866,7 +869,9 @@ export const DatabasePage: React.FC = () => {
                   danger: false,
                 });
                 if (!ok) return;
-                const res = editingId ? await updateCategory(editingId, catName) : await addCategory(catName);
+                const res = editingId
+                  ? await updateCategory(editingId, catName, catColor)
+                  : await addCategory(catName, catColor);
                 if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan Kategori.' });
                 else {
                   const wasEdit = Boolean(editingId);
@@ -887,6 +892,39 @@ export const DatabasePage: React.FC = () => {
                 value={catName}
                 onChange={(e) => setCatName(e.target.value)}
               />
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">
+                  Warna Kategori (Kode Hex atau Palet Warna)
+                </label>
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="color"
+                    aria-label="Pilih warna Kategori"
+                    value={/^#[0-9a-fA-F]{6}$/.test(catColor) ? catColor : '#0B5E3B'}
+                    onChange={(e) => setCatColor(e.target.value.toUpperCase())}
+                    className="h-11 w-14 shrink-0 cursor-pointer rounded-2xl border border-[#A7D7C5] bg-white p-1"
+                  />
+                  <ClayInput
+                    placeholder="#0B5E3B"
+                    value={catColor}
+                    onChange={(e) => setCatColor(e.target.value.toUpperCase())}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {STORLOC_PALETTE.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setCatColor(hex)}
+                      aria-label={`Pilih warna kategori ${hex}`}
+                      className={`h-8 w-8 rounded-xl border-2 transition-transform active:scale-95 ${
+                        catColor.toUpperCase() === hex ? 'scale-110 border-[#0B5E3B] ring-2 ring-[#A7D7C5]' : 'border-white shadow-xs'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
               <ClayButton type="submit" variant={editingId ? 'dark' : 'primary'} fullWidth>
                 {editingId ? 'Simpan Perubahan Kategori' : 'Simpan Kategori'}
               </ClayButton>
@@ -1453,9 +1491,16 @@ export const DatabasePage: React.FC = () => {
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       {renderSelectBox(c.id, c.name)}
+                      <span
+                        className="h-6 w-6 shrink-0 rounded-xl border border-white shadow-2xs"
+                        style={{ backgroundColor: c.color || '#0B5E3B' }}
+                        title={`Warna ${c.color || '#0B5E3B'}`}
+                      />
                       <div>
                         <p className="text-sm font-extrabold text-[#0B5E3B]">{c.name}</p>
-                        <p className="text-[11px] text-[#4C6B5D]">ID Otomatis: {c.id}</p>
+                        <p className="font-mono text-[11px] text-[#4C6B5D]">
+                          ID: {c.id} • Warna: {c.color || '#0B5E3B'}
+                        </p>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1464,6 +1509,7 @@ export const DatabasePage: React.FC = () => {
                         onClick={() => {
                           setEditingId(c.id);
                           setCatName(c.name);
+                          setCatColor(c.color || '#0B5E3B');
                           setFeedback(null);
                         }}
                         className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"

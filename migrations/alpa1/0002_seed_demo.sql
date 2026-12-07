@@ -17,12 +17,12 @@ INSERT OR IGNORE INTO storlocs (id, code, name, color, is_active) VALUES
   ('sl-pnu', 'SL-PNU', 'Jalur Pneumatik', '#00796B', 1),
   ('sl-con', 'SL-CON', 'Jalur Consumable', '#D9822B', 1);
 
-INSERT OR IGNORE INTO categories (id, name, is_active) VALUES
-  ('cat-1', 'Bearing & Belt', 1),
-  ('cat-2', 'Sensor & Elektrikal', 1),
-  ('cat-3', 'Pneumatik & Valve', 1),
-  ('cat-4', 'Seal & Hidrolik', 1),
-  ('cat-5', 'Consumable & Pelumas', 1);
+INSERT OR IGNORE INTO categories (id, name, color, is_active) VALUES
+  ('cat-1', 'Bearing & Belt', '#2E7D32', 1),
+  ('cat-2', 'Sensor & Elektrikal', '#1565C0', 1),
+  ('cat-3', 'Pneumatik & Valve', '#00897B', 1),
+  ('cat-4', 'Seal & Hidrolik', '#D9822B', 1),
+  ('cat-5', 'Consumable & Pelumas', '#8E24AA', 1);
 
 INSERT OR IGNORE INTO departments (id, name, is_active) VALUES
   ('dep-1', 'Maintenance', 1),

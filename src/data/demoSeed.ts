@@ -18,11 +18,11 @@ export const DEMO_SNAPSHOT: SnapshotPayload = {
     { id: 'sl-con', code: 'SL-CON', name: 'Jalur Consumable', color: '#D9822B' },
   ],
   categories: [
-    { id: 'cat-1', name: 'Bearing & Belt' },
-    { id: 'cat-2', name: 'Sensor & Elektrikal' },
-    { id: 'cat-3', name: 'Pneumatik & Valve' },
-    { id: 'cat-4', name: 'Seal & Hidrolik' },
-    { id: 'cat-5', name: 'Consumable & Pelumas' },
+    { id: 'cat-1', name: 'Bearing & Belt', color: '#2E7D32' },
+    { id: 'cat-2', name: 'Sensor & Elektrikal', color: '#1565C0' },
+    { id: 'cat-3', name: 'Pneumatik & Valve', color: '#00897B' },
+    { id: 'cat-4', name: 'Seal & Hidrolik', color: '#D9822B' },
+    { id: 'cat-5', name: 'Consumable & Pelumas', color: '#8E24AA' },
   ],
   departments: [
     { id: 'dep-1', name: 'Maintenance' },

@@ -192,9 +192,9 @@ interface InvoraContextValue {
   importStorlocs: (rows: Partial<StorLoc>[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteStorloc: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
-  addCategory: (name: string) => Promise<{ ok: boolean; error?: string }>;
-  updateCategory: (id: string, name: string) => Promise<{ ok: boolean; error?: string }>;
-  importCategories: (rows: { name?: string }[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
+  addCategory: (name: string, color?: string) => Promise<{ ok: boolean; error?: string }>;
+  updateCategory: (id: string, name: string, color?: string) => Promise<{ ok: boolean; error?: string }>;
+  importCategories: (rows: { name?: string; color?: string }[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteCategory: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
   addDepartment: (name: string) => Promise<{ ok: boolean; error?: string }>;
@@ -1113,13 +1113,16 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
   const deleteStorloc = useCallback((id: string) => callDbDelete(`/api/db/storlocs/${id}`), [callDbDelete]);
 
-  const addCategory = useCallback((name: string) => callDbPost('/api/db/categories', { name }), [callDbPost]);
+  const addCategory = useCallback(
+    (name: string, color?: string) => callDbPost('/api/db/categories', { name, color }),
+    [callDbPost]
+  );
   const updateCategory = useCallback(
-    (id: string, name: string) => callDbPut(`/api/db/categories/${id}`, { name }),
+    (id: string, name: string, color?: string) => callDbPut(`/api/db/categories/${id}`, { name, color }),
     [callDbPut]
   );
   const importCategories = useCallback(
-    (rows: { name?: string }[]) => callDbPost('/api/db/categories/import', { rows }),
+    (rows: { name?: string; color?: string }[]) => callDbPost('/api/db/categories/import', { rows }),
     [callDbPost]
   );
   const deleteCategory = useCallback((id: string) => callDbDelete(`/api/db/categories/${id}`), [callDbDelete]);

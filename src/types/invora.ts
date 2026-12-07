@@ -117,6 +117,7 @@ export interface StorLoc {
 export interface Category {
   id: string; // ID Otomatis
   name: string;
+  color: string; // Kode warna hex (mis. #0B5E3B)
 }
 
 export interface Department {

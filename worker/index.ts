@@ -208,7 +208,7 @@ app.get('/api/snapshot', async (c) => {
   ] = await Promise.all([
     db.prepare('SELECT code, name, color FROM plants WHERE is_active = 1 ORDER BY code').all<Plant>(),
     db.prepare('SELECT id, code, name, color FROM storlocs WHERE is_active = 1 ORDER BY code').all<StorLoc>(),
-    db.prepare('SELECT id, name FROM categories WHERE is_active = 1 ORDER BY name').all<Category>(),
+    db.prepare('SELECT id, name, color FROM categories WHERE is_active = 1 ORDER BY name').all<Category>(),
     db.prepare('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name').all<Department>(),
     db
       .prepare('SELECT id, code, rack_name, level, storloc_id, pos_x, pos_y, qr_code, is_active FROM racks WHERE is_active = 1 ORDER BY code')
@@ -2310,8 +2310,9 @@ app.delete('/api/db/storlocs/:id', async (c) => {
 app.post('/api/db/categories', async (c) => {
   const user = await getActiveSessionUser(c);
   if (!user) return c.json({ error: 'Belum masuk.' }, 401);
-  const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { name?: string; color?: string };
   const name = (body.name ?? '').trim();
+  const color = body.color ? normalizeHexColor(body.color) : '#0B5E3B';
   if (!name) return c.json({ error: 'Nama kategori wajib diisi.' }, 400);
 
   const dup = await c.env.ALPA1.prepare('SELECT id, is_active FROM categories WHERE LOWER(name) = ?')
@@ -2320,15 +2321,19 @@ app.post('/api/db/categories', async (c) => {
   if (dup && dup.is_active === 1) return c.json({ error: `Kategori "${name}" sudah ada.` }, 409);
 
   if (dup) {
-    await c.env.ALPA1.prepare('UPDATE categories SET name = ?, is_active = 1 WHERE id = ?').bind(name, dup.id).run();
+    await c.env.ALPA1.prepare('UPDATE categories SET name = ?, color = ?, is_active = 1 WHERE id = ?')
+      .bind(name, color, dup.id)
+      .run();
     await logDbAudit(c.env, user, 'AKTIFKAN_KATEGORI', 'categories', dup.id, `Aktifkan kembali kategori ${name}`);
-    return c.json({ ok: true, category: { id: dup.id, name } }, 201);
+    return c.json({ ok: true, category: { id: dup.id, name, color } }, 201);
   }
 
   const id = `cat-${crypto.randomUUID().slice(0, 8)}`;
-  await c.env.ALPA1.prepare('INSERT INTO categories (id, name, is_active) VALUES (?, ?, 1)').bind(id, name).run();
+  await c.env.ALPA1.prepare('INSERT INTO categories (id, name, color, is_active) VALUES (?, ?, ?, 1)')
+    .bind(id, name, color)
+    .run();
   await logDbAudit(c.env, user, 'TAMBAH_KATEGORI', 'categories', id, `Tambah kategori ${name}`);
-  return c.json({ ok: true, category: { id, name } }, 201);
+  return c.json({ ok: true, category: { id, name, color } }, 201);
 });
 
 app.put('/api/db/categories/:id', async (c) => {
@@ -2338,8 +2343,9 @@ app.put('/api/db/categories/:id', async (c) => {
   const existing = await c.env.ALPA1.prepare('SELECT id FROM categories WHERE id = ? AND is_active = 1').bind(id).first();
   if (!existing) return c.json({ error: 'Kategori tidak ditemukan.' }, 404);
 
-  const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { name?: string; color?: string };
   const name = (body.name ?? '').trim();
+  const color = body.color ? normalizeHexColor(body.color) : '#0B5E3B';
   if (!name) return c.json({ error: 'Nama kategori wajib diisi.' }, 400);
 
   const dup = await c.env.ALPA1.prepare('SELECT id FROM categories WHERE LOWER(name) = ? AND id != ? AND is_active = 1')
@@ -2347,7 +2353,7 @@ app.put('/api/db/categories/:id', async (c) => {
     .first();
   if (dup) return c.json({ error: `Kategori "${name}" sudah ada.` }, 409);
 
-  await c.env.ALPA1.prepare('UPDATE categories SET name = ? WHERE id = ?').bind(name, id).run();
+  await c.env.ALPA1.prepare('UPDATE categories SET name = ?, color = ? WHERE id = ?').bind(name, color, id).run();
   await logDbAudit(c.env, user, 'EDIT_KATEGORI', 'categories', id, `Edit kategori menjadi ${name}`);
   return c.json({ ok: true });
 });
@@ -2355,7 +2361,7 @@ app.put('/api/db/categories/:id', async (c) => {
 app.post('/api/db/categories/import', async (c) => {
   const user = await getActiveSessionUser(c);
   if (!user) return c.json({ error: 'Belum masuk.' }, 401);
-  const body = (await c.req.json().catch(() => ({}))) as { rows?: { name?: string }[] };
+  const body = (await c.req.json().catch(() => ({}))) as { rows?: { name?: string; color?: string }[] };
   if (!Array.isArray(body.rows)) return c.json({ error: 'Data import kosong.' }, 400);
   const existing = new Set((await c.env.ALPA1.prepare('SELECT LOWER(name) as name FROM categories').all<{ name: string }>()).results.map((r) => r.name));
   const stmts: D1PreparedStatement[] = [];
@@ -2363,13 +2369,20 @@ app.post('/api/db/categories/import', async (c) => {
   let skipped = 0;
   for (const r of body.rows) {
     const name = (r.name ?? '').trim();
+    const color = r.color ? normalizeHexColor(r.color) : '#0B5E3B';
     if (!name || existing.has(name.toLowerCase())) {
       skipped += 1;
       continue;
     }
     existing.add(name.toLowerCase());
     inserted += 1;
-    stmts.push(c.env.ALPA1.prepare('INSERT INTO categories (id, name, is_active) VALUES (?, ?, 1)').bind(`cat-${crypto.randomUUID().slice(0, 8)}`, name));
+    stmts.push(
+      c.env.ALPA1.prepare('INSERT INTO categories (id, name, color, is_active) VALUES (?, ?, ?, 1)').bind(
+        `cat-${crypto.randomUUID().slice(0, 8)}`,
+        name,
+        color
+      )
+    );
   }
   if (stmts.length > 0) await c.env.ALPA1.batch(stmts);
   return c.json({ ok: true, inserted, skipped });

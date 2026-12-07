@@ -40,6 +40,7 @@ const ALPA1_DDL = [
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
+    color TEXT NOT NULL DEFAULT '#0B5E3B',
     is_active INTEGER NOT NULL DEFAULT 1
   )`,
   `CREATE TABLE IF NOT EXISTS departments (
@@ -316,6 +317,15 @@ export async function ensureDatabasesReady(env: Env): Promise<void> {
     ).first<{ name: string }>();
 
     if (check?.name === 'pengaturan_rotasi') {
+      const catCols = await env.ALPA1.prepare('PRAGMA table_info(categories)').all<{ name: string }>();
+      if (!catCols.results.some((col) => col.name === 'color')) {
+        await env.ALPA1.prepare("ALTER TABLE categories ADD COLUMN color TEXT NOT NULL DEFAULT '#0B5E3B'").run();
+        await Promise.all(
+          DEMO_SNAPSHOT.categories.map((c) =>
+            env.ALPA1.prepare("UPDATE categories SET color = ? WHERE id = ? AND color = '#0B5E3B'").bind(c.color, c.id).run()
+          )
+        );
+      }
       isolateBootstrapped = true;
       return;
     }
@@ -377,7 +387,11 @@ export async function ensureDatabasesReady(env: Env): Promise<void> {
   }
   for (const c of DEMO_SNAPSHOT.categories) {
     alpa1Stmts.push(
-      env.ALPA1.prepare('INSERT OR IGNORE INTO categories (id, name, is_active) VALUES (?, ?, 1)').bind(c.id, c.name)
+      env.ALPA1.prepare('INSERT OR IGNORE INTO categories (id, name, color, is_active) VALUES (?, ?, ?, 1)').bind(
+        c.id,
+        c.name,
+        c.color || '#0B5E3B'
+      )
     );
   }
   for (const d of DEMO_SNAPSHOT.departments) {

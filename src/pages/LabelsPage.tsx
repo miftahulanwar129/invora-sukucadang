@@ -34,6 +34,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     currentUser,
     pageAccess,
     materials,
+    categories,
     storlocs,
     plants,
     racks,
@@ -134,6 +135,8 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
 
   const plantsByCode = useMemo(() => new Map(plants.map((p) => [p.code, p])), [plants]);
   const storlocsById = useMemo(() => new Map(storlocs.map((s) => [s.id, s])), [storlocs]);
+  const materialsById = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
+  const categoriesById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const isReadOnlyLabel = pageAccess.labels === 'read';
 
@@ -731,8 +734,11 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                   const lbl = item.label;
                   const sl = storlocsById.get(lbl.storloc_id);
                   const pl = plantsByCode.get(lbl.plant_code);
+                  const mat = materialsById.get(lbl.material_id);
+                  const cat = mat ? categoriesById.get(mat.category_id) : undefined;
                   const slColor = sl?.color || '#0B5E3B';
                   const plColor = pl?.color || '#0B5E3B';
+                  const catColor = cat?.color || '#0B5E3B';
                   const checked = selectedPreviewIds.includes(item.instanceId);
                   const hideWhenPrinting = selectedPreviewIds.length > 0 && !checked;
 
@@ -780,11 +786,11 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                         style={{ borderColor: slColor }}
                       >
                         <div className="label-103-rotated">
-                          {/* Strip Aksen Warna Plant & StorLoc agar langsung terlihat jelas */}
+                          {/* Strip Aksen Warna Plant, StorLoc & Kategori agar langsung terlihat jelas */}
                           <div className="label-103-accent-bar" aria-hidden="true">
                             <span
                               style={{
-                                width: '32%',
+                                width: cat ? '26%' : '32%',
                                 backgroundColor: plColor,
                                 boxShadow: `inset 0 0 0 999px ${plColor}`,
                               }}
@@ -796,6 +802,15 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                                 boxShadow: `inset 0 0 0 999px ${slColor}`,
                               }}
                             />
+                            {cat && (
+                              <span
+                                style={{
+                                  width: '30%',
+                                  backgroundColor: catColor,
+                                  boxShadow: `inset 0 0 0 999px ${catColor}`,
+                                }}
+                              />
+                            )}
                           </div>
                           <div className="min-w-0 flex-1 space-y-0.5 leading-tight text-black">
                             <div className="flex flex-wrap items-center gap-1">
@@ -820,6 +835,18 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                                 {lbl.storloc_code}
                                 {lbl.rack_code ? ` ${lbl.rack_code}` : ''}
                               </span>
+                              {cat && (
+                                <span
+                                  className="label-103-pill max-w-full truncate rounded-md px-1.5 py-0.5 text-[7.5px] font-black tracking-wide text-white shadow-2xs"
+                                  style={{
+                                    backgroundColor: catColor,
+                                    boxShadow: `inset 0 0 0 999px ${catColor}`,
+                                    border: `1.5px solid ${catColor}`,
+                                  }}
+                                >
+                                  {cat.name}
+                                </span>
+                              )}
                             </div>
                             <p className="truncate font-mono text-[9.5px] font-extrabold text-black">
                               {lbl.material_code}
@@ -914,15 +941,17 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
               .map((m) => {
                 const sl = storlocsById.get(m.default_storloc_id);
                 const pl = plantsByCode.get(m.plant_code);
+                const cat = categoriesById.get(m.category_id);
                 const slColor = sl?.color || '#0B5E3B';
                 const plColor = pl?.color || '#0B5E3B';
+                const catColor = cat?.color || '#0B5E3B';
                 return (
                   <div key={m.id} className="label-103-card" style={{ borderColor: slColor }}>
                     <div className="label-103-rotated">
                       <div className="label-103-accent-bar" aria-hidden="true">
                         <span
                           style={{
-                            width: '32%',
+                            width: cat ? '26%' : '32%',
                             backgroundColor: plColor,
                             boxShadow: `inset 0 0 0 999px ${plColor}`,
                           }}
@@ -934,6 +963,15 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                             boxShadow: `inset 0 0 0 999px ${slColor}`,
                           }}
                         />
+                        {cat && (
+                          <span
+                            style={{
+                              width: '30%',
+                              backgroundColor: catColor,
+                              boxShadow: `inset 0 0 0 999px ${catColor}`,
+                            }}
+                          />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1">
@@ -957,6 +995,18 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                           >
                             {sl?.code ?? '-'}
                           </span>
+                          {cat && (
+                            <span
+                              className="label-103-pill max-w-full truncate rounded-md px-1.5 py-0.5 text-[7.5px] font-black tracking-wide text-white shadow-2xs"
+                              style={{
+                                backgroundColor: catColor,
+                                boxShadow: `inset 0 0 0 999px ${catColor}`,
+                                border: `1.5px solid ${catColor}`,
+                              }}
+                            >
+                              {cat.name}
+                            </span>
+                          )}
                         </div>
                         <p className="truncate font-mono text-[10px] font-extrabold text-black">{m.code}</p>
                         <p className="line-clamp-2 text-[9px] font-extrabold leading-tight text-black">{m.name}</p>

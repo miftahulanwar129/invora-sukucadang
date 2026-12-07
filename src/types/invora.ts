@@ -95,6 +95,7 @@ export interface AppUser {
   nik: string;
   name: string;
   role: StaffRole;
+  email?: string | null;
   is_active: number;
   page_permissions?: PagePermissions;
   must_change_password?: number;

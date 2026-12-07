@@ -5,6 +5,7 @@ import {
   hashPassword,
   isStrongPassword,
   parseCookie,
+  sha256Hex,
   verifyPassword,
   verifySessionToken,
   type SessionUser,
@@ -220,7 +221,7 @@ app.get('/api/snapshot', async (c) => {
       .all<MaterialRow>(),
     db.prepare('SELECT id, material_id, storloc_id, rack_id, plant_code, qty, updated_at FROM stocks').all<StockRecord>(),
     canSeeUsers
-      ? db.prepare('SELECT nik, name, role, page_permissions_json, is_active, created_at FROM users WHERE is_active = 1 ORDER BY nik').all<UserDbRow>()
+      ? db.prepare('SELECT nik, name, role, email, page_permissions_json, is_active, created_at FROM users WHERE is_active = 1 ORDER BY nik').all<UserDbRow>()
       : Promise.resolve({ results: [] as UserDbRow[] }),
     canSeeFullHistory
       ? Promise.all(
@@ -431,7 +432,7 @@ app.post('/api/auth/login', async (c) => {
   const baseAttempts = attempt && attempt.locked_until > 0 && attempt.locked_until <= nowMs ? 0 : (attempt?.attempts ?? 0);
 
   const user = await c.env.ALPA1.prepare(
-    'SELECT nik, name, role, password_hash, page_permissions_json, token_version, must_change_password, is_active FROM users WHERE nik = ? AND is_active = 1'
+    'SELECT nik, name, role, email, password_hash, page_permissions_json, token_version, must_change_password, is_active FROM users WHERE nik = ? AND is_active = 1'
   )
     .bind(nik)
     .first<UserDbRow>();
@@ -473,6 +474,7 @@ app.post('/api/auth/login', async (c) => {
       nik: user.nik,
       name: user.name,
       role: user.role,
+      email: user.email ?? null,
       is_active: 1,
       must_change_password: user.must_change_password ?? 0,
       page_permissions: pagePermissions,
@@ -483,6 +485,167 @@ app.post('/api/auth/login', async (c) => {
 app.post('/api/auth/logout', async (c) => {
   c.header('Set-Cookie', buildClearSessionCookie(c.req.url));
   return c.json({ ok: true });
+});
+
+function normalizeEmailInput(raw: unknown): string | null {
+  const trimmed = String(raw ?? '').trim().toLowerCase();
+  if (!trimmed) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function maskEmailAddress(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***';
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+function generateSixDigitCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0] % 1000000).padStart(6, '0');
+}
+
+app.post('/api/auth/forgot-password', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { identifier?: string };
+  const identifier = (body.identifier ?? '').trim();
+  if (!identifier) {
+    return c.json({ error: 'Masukkan NIK atau Email terdaftar.' }, 400);
+  }
+
+  const user = await c.env.ALPA1.prepare(
+    'SELECT nik, name, email FROM users WHERE (nik = ? OR LOWER(email) = ?) AND is_active = 1 LIMIT 1'
+  )
+    .bind(identifier, identifier.toLowerCase())
+    .first<{ nik: string; name: string; email?: string | null }>();
+
+  if (!user) {
+    return c.json({ error: 'NIK atau Email tidak ditemukan / akun tidak aktif.' }, 404);
+  }
+  if (!user.email) {
+    return c.json(
+      { error: 'Akun ini belum memiliki email pemulihan. Hubungi Admin atau atur email di menu Profil.' },
+      400
+    );
+  }
+  if (!c.env.RESEND_API_KEY) {
+    return c.json(
+      { error: 'Layanan email belum dikonfigurasi di server (RESEND_API_KEY belum diset).' },
+      503
+    );
+  }
+
+  // Cooldown 60 detik per NIK agar tidak spam email
+  const recent = await c.env.ALPA1.prepare(
+    'SELECT expires_at FROM password_resets WHERE nik = ? AND used_at IS NULL ORDER BY expires_at DESC LIMIT 1'
+  )
+    .bind(user.nik)
+    .first<{ expires_at: number }>();
+  const nowMs = Date.now();
+  const createdApproxMs = recent ? recent.expires_at - 15 * 60 * 1000 : 0;
+  if (createdApproxMs > 0 && nowMs - createdApproxMs < 60_000) {
+    const waitSec = Math.ceil((60_000 - (nowMs - createdApproxMs)) / 1000);
+    return c.json({ error: `Kode baru saja dikirim. Tunggu ${waitSec} detik sebelum meminta lagi.` }, 429);
+  }
+
+  const code = generateSixDigitCode();
+  const tokenHash = await sha256Hex(`${user.nik}:${code}`);
+  const expiresAt = nowMs + 15 * 60 * 1000;
+  const resetId = `rst-${crypto.randomUUID()}`;
+
+  await c.env.ALPA1.prepare(
+    'INSERT INTO password_resets (id, nik, token_hash, expires_at) VALUES (?, ?, ?, ?)'
+  )
+    .bind(resetId, user.nik, tokenHash, expiresAt)
+    .run();
+
+  const fromAddress = c.env.EMAIL_FROM || 'INVORA WMS <onboarding@resend.dev>';
+  const emailRes = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${c.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: fromAddress,
+      to: [user.email],
+      subject: `Kode Reset Kata Sandi INVORA (${code})`,
+      html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #d1fae5;border-radius:16px;">
+        <h2 style="color:#0B5E3B;margin-top:0;">Reset Kata Sandi INVORA WMS</h2>
+        <p>Halo <strong>${user.name}</strong> (NIK: ${user.nik}),</p>
+        <p>Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi Anda:</p>
+        <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#0B5E3B;background:#E8F6F0;padding:14px 20px;border-radius:12px;text-align:center;margin:16px 0;">${code}</div>
+        <p style="font-size:13px;color:#4C6B5D;">Kode berlaku selama <strong>15 menit</strong> dan hanya dapat dipakai satu kali. Abaikan email ini jika Anda tidak meminta reset kata sandi.</p>
+      </div>`,
+    }),
+  });
+
+  if (!emailRes.ok) {
+    const errText = await emailRes.text().catch(() => '');
+    return c.json({ error: `Gagal mengirim email reset (${emailRes.status}): ${errText || 'Periksa konfigurasi Resend.'}` }, 502);
+  }
+
+  return c.json({
+    ok: true,
+    maskedEmail: maskEmailAddress(user.email),
+    message: `Kode reset 6 digit telah dikirim ke ${maskEmailAddress(user.email)}.`,
+  });
+});
+
+app.post('/api/auth/reset-password', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    identifier?: string;
+    code?: string;
+    newPassword?: string;
+  };
+  const identifier = (body.identifier ?? '').trim();
+  const code = (body.code ?? '').trim();
+  const newPassword = body.newPassword ?? '';
+
+  if (!identifier || !code || !newPassword) {
+    return c.json({ error: 'NIK/Email, kode verifikasi, dan kata sandi baru wajib diisi.' }, 400);
+  }
+  if (!isStrongPassword(newPassword)) {
+    return c.json({ error: 'Sandi baru minimal 8 karakter serta wajib mengandung kombinasi huruf dan angka.' }, 400);
+  }
+
+  const user = await c.env.ALPA1.prepare(
+    'SELECT nik, name, token_version FROM users WHERE (nik = ? OR LOWER(email) = ?) AND is_active = 1 LIMIT 1'
+  )
+    .bind(identifier, identifier.toLowerCase())
+    .first<{ nik: string; name: string; token_version?: number }>();
+
+  if (!user) {
+    return c.json({ error: 'Akun tidak ditemukan atau tidak aktif.' }, 404);
+  }
+
+  const nowMs = Date.now();
+  const resetRow = await c.env.ALPA1.prepare(
+    'SELECT id, token_hash, expires_at FROM password_resets WHERE nik = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1'
+  )
+    .bind(user.nik, nowMs)
+    .first<{ id: string; token_hash: string; expires_at: number }>();
+
+  if (!resetRow) {
+    return c.json({ error: 'Kode reset tidak ditemukan atau sudah kedaluwarsa. Silakan minta kode baru.' }, 400);
+  }
+
+  const candidateHash = await sha256Hex(`${user.nik}:${code}`);
+  if (candidateHash !== resetRow.token_hash) {
+    return c.json({ error: 'Kode verifikasi salah.' }, 400);
+  }
+
+  const newPassHash = await hashPassword(newPassword);
+  const nextVer = (user.token_version ?? 1) + 1;
+  await c.env.ALPA1.batch([
+    c.env.ALPA1.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').bind(nowMs, resetRow.id),
+    c.env.ALPA1.prepare(
+      'UPDATE users SET password_hash = ?, token_version = ?, must_change_password = 0 WHERE nik = ?'
+    ).bind(newPassHash, nextVer, user.nik),
+  ]);
+
+  return c.json({ ok: true, message: 'Kata sandi berhasil direset. Silakan masuk dengan kata sandi baru.' });
 });
 
 app.get('/api/profile/me', async (c) => {
@@ -558,6 +721,30 @@ app.post('/api/profile/password', async (c) => {
   );
   c.header('Set-Cookie', buildSessionCookie(freshToken, c.req.url));
   return c.json({ ok: true, token: freshToken });
+});
+
+app.put('/api/profile/email', async (c) => {
+  const user = await getActiveSessionUser(c);
+  if (!user) return c.json({ error: 'Belum masuk.' }, 401);
+
+  const body = (await c.req.json().catch(() => ({}))) as { email?: string };
+  const rawEmail = (body.email ?? '').trim();
+  const email = rawEmail ? normalizeEmailInput(rawEmail) : null;
+  if (rawEmail && !email) {
+    return c.json({ error: 'Format alamat email tidak valid.' }, 400);
+  }
+
+  if (email) {
+    const dup = await c.env.ALPA1.prepare('SELECT nik FROM users WHERE LOWER(email) = ? AND nik != ? AND is_active = 1')
+      .bind(email, user.nik)
+      .first();
+    if (dup) {
+      return c.json({ error: 'Email tersebut sudah dipakai akun lain.' }, 409);
+    }
+  }
+
+  await c.env.ALPA1.prepare('UPDATE users SET email = ? WHERE nik = ?').bind(email, user.nik).run();
+  return c.json({ ok: true, email });
 });
 
 // ================= NOMOR BONAN OTOMATIS =================
@@ -1982,9 +2169,13 @@ app.post('/api/db/racks', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { rack_name?: string; level?: string; storloc_id?: string };
   const rackName = (body.rack_name ?? '').trim();
   const level = (body.level ?? '').trim();
-  const storlocId = (body.storloc_id ?? '').trim();
+  let storlocId = (body.storloc_id ?? '').trim();
 
-  if (!rackName || !level || !storlocId) return c.json({ error: 'Nama Rak, Level, dan StorLoc wajib diisi.' }, 400);
+  if (!rackName || !level) return c.json({ error: 'Nama Rak dan Level wajib diisi.' }, 400);
+  if (!storlocId) {
+    const firstSl = await c.env.ALPA1.prepare('SELECT id FROM storlocs WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ id: string }>();
+    storlocId = firstSl?.id ?? 'sl-mek';
+  }
   if (!RACK_LEVELS.includes(level as (typeof RACK_LEVELS)[number])) {
     return c.json({ error: 'Level rak harus dipilih dari Level 1 sampai Level 6.' }, 400);
   }
@@ -2022,15 +2213,17 @@ app.put('/api/db/racks/:id', async (c) => {
   const user = await getActiveSessionUser(c);
   if (!user) return c.json({ error: 'Belum masuk.' }, 401);
   const id = c.req.param('id');
-  const existing = await c.env.ALPA1.prepare('SELECT id FROM racks WHERE id = ? AND is_active = 1').bind(id).first();
+  const existing = await c.env.ALPA1.prepare('SELECT id, storloc_id FROM racks WHERE id = ? AND is_active = 1')
+    .bind(id)
+    .first<{ id: string; storloc_id: string }>();
   if (!existing) return c.json({ error: 'Rak tidak ditemukan.' }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as { rack_name?: string; level?: string; storloc_id?: string };
   const rackName = (body.rack_name ?? '').trim();
   const level = (body.level ?? '').trim();
-  const storlocId = (body.storloc_id ?? '').trim();
+  const storlocId = (body.storloc_id ?? '').trim() || existing.storloc_id;
 
-  if (!rackName || !level || !storlocId) return c.json({ error: 'Nama Rak, Level, dan StorLoc wajib diisi.' }, 400);
+  if (!rackName || !level) return c.json({ error: 'Nama Rak dan Level wajib diisi.' }, 400);
   if (!RACK_LEVELS.includes(level as (typeof RACK_LEVELS)[number])) {
     return c.json({ error: 'Level rak harus dipilih dari Level 1 sampai Level 6.' }, 400);
   }
@@ -2482,7 +2675,7 @@ app.get('/api/db/users', async (c) => {
   const user = await getActiveSessionUser(c);
   if (!user) return c.json({ error: 'Belum masuk.' }, 401);
   if (!isSupervisorRole(user.role)) return c.json({ error: 'Hanya Admin atau Pengawas yang dapat mengakses Database User.' }, 403);
-  const rows = await c.env.ALPA1.prepare('SELECT nik, name, role, page_permissions_json, is_active, created_at FROM users WHERE is_active = 1 ORDER BY nik').all<UserDbRow>();
+  const rows = await c.env.ALPA1.prepare('SELECT nik, name, role, email, page_permissions_json, is_active, created_at FROM users WHERE is_active = 1 ORDER BY nik').all<UserDbRow>();
   return c.json({
     ok: true,
     users: rows.results.map(({ page_permissions_json, ...u }) => ({
@@ -2501,6 +2694,7 @@ app.post('/api/db/users', async (c) => {
     nik?: string;
     name?: string;
     role?: StaffRole;
+    email?: string;
     password?: string;
     page_permissions?: Partial<PagePermissions>;
     must_change_password?: boolean;
@@ -2508,6 +2702,8 @@ app.post('/api/db/users', async (c) => {
   const nik = (body.nik ?? '').trim();
   const name = (body.name ?? '').trim();
   const role = body.role ?? 'operator';
+  const rawEmail = (body.email ?? '').trim();
+  const email = rawEmail ? normalizeEmailInput(rawEmail) : null;
   const password = body.password ?? '';
   const pagePermissions = parsePagePermissions(body.page_permissions);
   const pagePermissionsJson = JSON.stringify(pagePermissions);
@@ -2518,6 +2714,9 @@ app.post('/api/db/users', async (c) => {
       { error: 'NIK, Nama, Role, dan Password (minimal 8 karakter, kombinasi huruf & angka) wajib diisi.' },
       400
     );
+  }
+  if (rawEmail && !email) {
+    return c.json({ error: 'Format email tidak valid.' }, 400);
   }
   if (!['operator', 'admin', 'pengawas'].includes(role)) {
     return c.json({ error: 'Role tidak valid.' }, 400);
@@ -2531,26 +2730,26 @@ app.post('/api/db/users', async (c) => {
   const hash = await hashPassword(password);
   if (dup) {
     await c.env.ALPA1.prepare(
-      'UPDATE users SET name = ?, role = ?, password_hash = ?, page_permissions_json = ?, token_version = token_version + 1, must_change_password = ?, is_active = 1 WHERE nik = ?'
+      'UPDATE users SET name = ?, role = ?, email = ?, password_hash = ?, page_permissions_json = ?, token_version = token_version + 1, must_change_password = ?, is_active = 1 WHERE nik = ?'
     )
-      .bind(name, role, hash, pagePermissionsJson, mustChange, nik)
+      .bind(name, role, email, hash, pagePermissionsJson, mustChange, nik)
       .run();
     await logDbAudit(c.env, user, 'AKTIFKAN_USER', 'users', nik, `Aktifkan kembali user ${nik} (${name})`);
     return c.json(
-      { ok: true, user: { nik, name, role, is_active: 1, must_change_password: mustChange, page_permissions: pagePermissions } },
+      { ok: true, user: { nik, name, role, email, is_active: 1, must_change_password: mustChange, page_permissions: pagePermissions } },
       201
     );
   }
 
   await c.env.ALPA1.prepare(
-    'INSERT INTO users (nik, name, role, password_hash, page_permissions_json, token_version, must_change_password, is_active) VALUES (?, ?, ?, ?, ?, 1, ?, 1)'
+    'INSERT INTO users (nik, name, role, email, password_hash, page_permissions_json, token_version, must_change_password, is_active) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1)'
   )
-    .bind(nik, name, role, hash, pagePermissionsJson, mustChange)
+    .bind(nik, name, role, email, hash, pagePermissionsJson, mustChange)
     .run();
   await logDbAudit(c.env, user, 'TAMBAH_USER', 'users', nik, `Tambah user ${nik} (${name} — ${role})`);
 
   return c.json(
-    { ok: true, user: { nik, name, role, is_active: 1, must_change_password: mustChange, page_permissions: pagePermissions } },
+    { ok: true, user: { nik, name, role, email, is_active: 1, must_change_password: mustChange, page_permissions: pagePermissions } },
     201
   );
 });
@@ -2569,17 +2768,21 @@ app.put('/api/db/users/:nik', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     name?: string;
     role?: StaffRole;
+    email?: string;
     password?: string;
     page_permissions?: Partial<PagePermissions>;
   };
   const name = (body.name ?? '').trim();
   const role = body.role ?? 'operator';
+  const rawEmail = (body.email ?? '').trim();
+  const email = rawEmail ? normalizeEmailInput(rawEmail) : null;
   const password = (body.password ?? '').trim();
   const pagePermissions = body.page_permissions
     ? parsePagePermissions(body.page_permissions)
     : parsePagePermissions(existing.page_permissions_json);
 
   if (!name) return c.json({ error: 'Nama Operator / User wajib diisi.' }, 400);
+  if (rawEmail && !email) return c.json({ error: 'Format email tidak valid.' }, 400);
   if (!['operator', 'admin', 'pengawas'].includes(role)) return c.json({ error: 'Role tidak valid.' }, 400);
   if (targetNik === user.nik && role === 'operator') {
     return c.json({ error: 'Tidak dapat menurunkan role akun yang sedang Anda gunakan.' }, 400);
@@ -2596,13 +2799,13 @@ app.put('/api/db/users/:nik', async (c) => {
   if (password) {
     const hash = await hashPassword(password);
     await c.env.ALPA1.prepare(
-      'UPDATE users SET name = ?, role = ?, password_hash = ?, page_permissions_json = ?, token_version = ?, must_change_password = ? WHERE nik = ?'
+      'UPDATE users SET name = ?, role = ?, email = ?, password_hash = ?, page_permissions_json = ?, token_version = ?, must_change_password = ? WHERE nik = ?'
     )
-      .bind(name, role, hash, pagePermissionsJson, nextVer, targetNik === user.nik ? 0 : 1, targetNik)
+      .bind(name, role, email, hash, pagePermissionsJson, nextVer, targetNik === user.nik ? 0 : 1, targetNik)
       .run();
   } else {
-    await c.env.ALPA1.prepare('UPDATE users SET name = ?, role = ?, page_permissions_json = ?, token_version = ? WHERE nik = ?')
-      .bind(name, role, pagePermissionsJson, nextVer, targetNik)
+    await c.env.ALPA1.prepare('UPDATE users SET name = ?, role = ?, email = ?, page_permissions_json = ?, token_version = ? WHERE nik = ?')
+      .bind(name, role, email, pagePermissionsJson, nextVer, targetNik)
       .run();
   }
 

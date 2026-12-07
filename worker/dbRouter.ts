@@ -20,6 +20,8 @@ export interface Env {
   ALPA9: D1Database;
   ALPA10: D1Database;
   SESSION_SECRET?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
 }
 
 export const ALL_DB_KEYS: DbKey[] = [

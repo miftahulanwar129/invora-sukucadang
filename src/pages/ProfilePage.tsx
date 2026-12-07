@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { KeyRound, LogOut, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { KeyRound, LogOut, Mail, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { ClayButton } from '../components/clay/ClayButton';
 import { ClayCard } from '../components/clay/ClayCard';
 import { ClayInput } from '../components/clay/ClayInput';
@@ -13,7 +13,7 @@ const ROLE_DESC: Record<string, string> = {
 };
 
 export const ProfilePage: React.FC = () => {
-  const { currentUser, authToken, role, transactions, labels, backendMode, changeMyPassword, logoutToAuthScreen, notify, confirmAction } = useInvora();
+  const { currentUser, authToken, role, transactions, labels, backendMode, changeMyPassword, updateMyEmail, logoutToAuthScreen, notify, confirmAction } = useInvora();
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -23,6 +23,13 @@ export const ProfilePage: React.FC = () => {
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [savingPin, setSavingPin] = useState(false);
+
+  const [recoveryEmail, setRecoveryEmail] = useState(currentUser?.email ?? '');
+  const [savingEmail, setSavingEmail] = useState(false);
+
+  useEffect(() => {
+    setRecoveryEmail(currentUser?.email ?? '');
+  }, [currentUser?.email]);
 
   if (!currentUser || role === 'guest') {
     return (
@@ -40,6 +47,26 @@ export const ProfilePage: React.FC = () => {
       </ClayCard>
     );
   }
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEmail(true);
+    try {
+      const res = await updateMyEmail(recoveryEmail);
+      if (!res.ok) {
+        notify({ type: 'error', title: 'Gagal Simpan Email', message: res.error || 'Tidak dapat menyimpan email.' });
+        return;
+      }
+      setRecoveryEmail(res.email ?? '');
+      notify({
+        type: 'success',
+        title: 'Email Pemulihan Tersimpan',
+        message: res.email ? `Email pemulihan diset ke ${res.email}.` : 'Email pemulihan dikosongkan.',
+      });
+    } finally {
+      setSavingEmail(false);
+    }
+  };
 
   const myTxCount = transactions.filter((t) => t.operator_nik === currentUser.nik).length;
   const myLblCount = labels.filter((l) => l.operator_nik === currentUser.nik).length;
@@ -96,7 +123,7 @@ export const ProfilePage: React.FC = () => {
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          ...(authToken && authToken !== 'cookie-session' ? { Authorization: `Bearer ${authToken}` } : {}),
         },
         body: JSON.stringify({ currentPassword: pinPassword, newPin: newPin.trim() }),
       });
@@ -196,6 +223,24 @@ export const ProfilePage: React.FC = () => {
 
             <ClayButton type="submit" variant="primary" fullWidth disabled={saving}>
               {saving ? 'Menyimpan...' : 'Simpan Kata Sandi Baru'}
+            </ClayButton>
+          </form>
+
+          <form onSubmit={handleEmailSubmit} className="space-y-2.5 border-t border-[#A7D7C5]/60 pt-3.5">
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-[#0B5E3B]" />
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                Email Pemulihan (Reset Password)
+              </p>
+            </div>
+            <ClayInput
+              type="email"
+              placeholder="nama@perusahaan.com"
+              value={recoveryEmail}
+              onChange={(e) => setRecoveryEmail(e.target.value)}
+            />
+            <ClayButton type="submit" variant="mint" fullWidth disabled={savingEmail}>
+              {savingEmail ? 'Menyimpan...' : 'Simpan Email Pemulihan'}
             </ClayButton>
           </form>
         </ClayCard>

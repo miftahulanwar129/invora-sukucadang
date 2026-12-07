@@ -403,17 +403,24 @@ body {
   }
 }
 
-/* Stiker Label 103 (32 x 64 mm, 4 kolom x 3 baris = 12 label/lembar, isi miring 90°) */
+/* Stiker Label 103 (64 x 32 mm, 3 kolom x 4 baris = 12 label/lembar, landscape) */
 .label-103-grid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(4, minmax(121px, max-content));
+  grid-template-columns: repeat(3, max-content);
   justify-content: start;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 820px) {
   .label-103-grid {
-    grid-template-columns: repeat(2, minmax(121px, max-content));
+    grid-template-columns: repeat(2, max-content);
+    justify-content: center;
+  }
+}
+
+@media (max-width: 540px) {
+  .label-103-grid {
+    grid-template-columns: max-content;
     justify-content: center;
   }
 }
@@ -427,30 +434,31 @@ body {
 
 .label-103-card {
   position: relative;
-  width: 32mm;
-  height: 64mm;
+  width: 64mm;
+  height: 32mm;
+  padding: 2.5px;
   overflow: hidden;
   border-radius: 8px;
-  background: #ffffff;
-  border: 2.5px solid #0b5e3b;
+  background: #0b5e3b;
+  border: none;
   box-shadow: 0 6px 14px -6px rgba(11, 94, 59, 0.24);
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+  color-adjust: exact !important;
 }
 
 .label-103-rotated {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 64mm;
-  height: 32mm;
-  transform: translate(-50%, -50%) rotate(90deg);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  border-radius: 5.5px;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 2mm;
-  padding: 2.8mm 2.5mm 1.8mm;
+  padding: 3.6mm 2.8mm 2mm;
   overflow: hidden;
 }
 
@@ -459,8 +467,10 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 1.6mm;
+  width: 100%;
+  height: 2.2mm;
   display: flex;
+  border-bottom: 0.5px solid rgba(17, 24, 39, 0.14);
   -webkit-print-color-adjust: exact !important;
   print-color-adjust: exact !important;
   color-adjust: exact !important;
@@ -480,11 +490,11 @@ body {
   flex-shrink: 0;
 }
 
-/* Utilitas Cetak Label & QR (Kertas Label 103: 4 kolom x 3 baris, 32 x 64 mm isi miring 90°) */
+/* Utilitas Cetak Label & QR (Kertas Label 103: 3 kolom x 4 baris, 64 x 32 mm landscape) */
 @media print {
   @page {
-    size: auto;
-    margin: 4mm;
+    size: 205mm 150mm;
+    margin: 6.5mm 4mm;
   }
   *,
   *::before,
@@ -530,9 +540,9 @@ body {
   }
   .label-103-grid {
     display: grid !important;
-    grid-template-columns: repeat(4, 32mm) !important;
-    grid-auto-rows: 64mm !important;
-    column-gap: 3mm !important;
+    grid-template-columns: repeat(3, 64mm) !important;
+    grid-auto-rows: 32mm !important;
+    column-gap: 2.5mm !important;
     row-gap: 3mm !important;
     justify-content: start !important;
   }
@@ -540,21 +550,24 @@ body {
     display: contents !important;
   }
   .label-103-card {
-    width: 32mm !important;
-    height: 64mm !important;
-    min-height: 64mm !important;
-    max-height: 64mm !important;
+    width: 64mm !important;
+    height: 32mm !important;
+    min-height: 32mm !important;
+    max-height: 32mm !important;
+    padding: 0.65mm !important;
     border-radius: 1.5mm !important;
     box-shadow: none !important;
-    border-width: 0.65mm !important;
-    border-style: solid !important;
+    border: none !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
   .label-103-rotated {
-    width: 64mm !important;
-    height: 32mm !important;
-    transform: translate(-50%, -50%) rotate(90deg) !important;
+    position: relative !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: #ffffff !important;
+    border-radius: 1mm !important;
+    transform: none !important;
   }
   .label-103-qr img,
   .label-103-qr canvas {
@@ -771,6 +784,10 @@ html.dark .border-gray-200 {
 
 /* Pastikan kartu stiker Label 103 selalu putih + teks hitam pekat saat pratinjau & cetak */
 html.dark .label-103-card {
+  color: #000000 !important;
+}
+
+html.dark .label-103-rotated {
   background: #ffffff !important;
   color: #000000 !important;
 }

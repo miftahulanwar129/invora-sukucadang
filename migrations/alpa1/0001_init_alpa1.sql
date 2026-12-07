@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   nik TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('operator', 'admin', 'pengawas')),
+  email TEXT DEFAULT NULL,
   password_hash TEXT NOT NULL,
   pin_hash TEXT DEFAULT NULL,
   page_permissions_json TEXT DEFAULT NULL,

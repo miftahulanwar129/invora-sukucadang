@@ -124,6 +124,7 @@ interface InvoraContextValue {
   loginByNik: (nik: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   logoutToAuthScreen: (options?: { skipConfirm?: boolean }) => Promise<void>;
   changeMyPassword: (oldPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  updateMyEmail: (email: string) => Promise<{ ok: boolean; email?: string | null; error?: string }>;
 
   syncNow: () => Promise<void>;
   getNextBonanNumber: () => Promise<string>;
@@ -177,8 +178,8 @@ interface InvoraContextValue {
   importMaterials: (rows: Partial<Material>[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteMaterial: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
-  addRack: (input: { rack_name: string; level: string; storloc_id: string }) => Promise<{ ok: boolean; error?: string }>;
-  updateRack: (id: string, input: { rack_name: string; level: string; storloc_id: string }) => Promise<{ ok: boolean; error?: string }>;
+  addRack: (input: { rack_name: string; level: string; storloc_id?: string }) => Promise<{ ok: boolean; error?: string }>;
+  updateRack: (id: string, input: { rack_name: string; level: string; storloc_id?: string }) => Promise<{ ok: boolean; error?: string }>;
   importRacks: (rows: { rack_name?: string; level?: string; storloc_id?: string }[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteRack: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
@@ -202,8 +203,8 @@ interface InvoraContextValue {
   importDepartments: (rows: { name?: string }[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteDepartment: (id: string) => Promise<{ ok: boolean; error?: string }>;
 
-  addUser: (input: { nik: string; name: string; role: StaffRole; password: string; page_permissions?: PagePermissions }) => Promise<{ ok: boolean; error?: string }>;
-  updateUser: (nik: string, input: { name: string; role: StaffRole; password?: string; page_permissions?: PagePermissions }) => Promise<{ ok: boolean; error?: string }>;
+  addUser: (input: { nik: string; name: string; role: StaffRole; email?: string; password: string; page_permissions?: PagePermissions }) => Promise<{ ok: boolean; error?: string }>;
+  updateUser: (nik: string, input: { name: string; role: StaffRole; email?: string; password?: string; page_permissions?: PagePermissions }) => Promise<{ ok: boolean; error?: string }>;
   importUsers: (rows: { nik?: string; name?: string; role?: string; password?: string }[]) => Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }>;
   deleteUser: (nik: string) => Promise<{ ok: boolean; error?: string }>;
   bulkDeleteDatabase: (
@@ -553,12 +554,28 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsOnline(false);
       setBackendMode('offline-local');
     };
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void syncNow();
+      }
+    };
+    const syncTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void syncNow();
+      }
+    }, 10_000);
+
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       active = false;
+      window.clearInterval(syncTimer);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [loadFromIndexedDb, persistSnapshotToIndexedDb, syncNow]);
 
@@ -717,6 +734,55 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [authToken, currentUser]
+  );
+
+  const updateMyEmail = useCallback(
+    async (email: string): Promise<{ ok: boolean; email?: string | null; error?: string }> => {
+      if (!currentUser) return { ok: false, error: 'Silakan login terlebih dahulu.' };
+      const trimmed = email.trim().toLowerCase();
+      if (trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+        return { ok: false, error: 'Format alamat email tidak valid.' };
+      }
+      if (backendMode === 'offline-local' || authToken?.startsWith('offline-demo-')) {
+        return {
+          ok: false,
+          error:
+            'Mode Cache Lokal aktif (server D1 tidak terhubung). Untuk menyimpan email, jalankan backend lokal dengan "npx wrangler pages dev dist" atau akses versi production.',
+        };
+      }
+      try {
+        const res = await fetch('/api/profile/email', {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken && authToken !== 'cookie-session' ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({ email: trimmed }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; email?: string | null; error?: string };
+        if (!res.ok) {
+          return {
+            ok: false,
+            error:
+              data.error ||
+              (res.status === 404
+                ? 'Endpoint server tidak ditemukan (pastikan backend Cloudflare Functions aktif).'
+                : 'Gagal menyimpan email pemulihan.'),
+          };
+        }
+        const savedEmail = data.email ?? (trimmed || null);
+        const updatedUser: AppUser = { ...currentUser, email: savedEmail };
+        setCurrentUser(updatedUser);
+        await offlineDb.kv.put({ key: 'auth_user', value: JSON.stringify(updatedUser) });
+        await offlineDb.users.update(currentUser.nik, { email: savedEmail });
+        void syncNow();
+        return { ok: true, email: savedEmail };
+      } catch {
+        return { ok: false, error: 'Tidak dapat terhubung ke server untuk menyimpan email.' };
+      }
+    },
+    [authToken, backendMode, currentUser, syncNow]
   );
 
   const authHeaders = useMemo(
@@ -1067,7 +1133,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteMaterial = useCallback((id: string) => callDbDelete(`/api/db/materials/${id}`), [callDbDelete]);
 
   const addRack = useCallback(
-    (input: { rack_name: string; level: string; storloc_id: string }) => {
+    (input: { rack_name: string; level: string; storloc_id?: string }) => {
       if (!RACK_LEVELS.includes(input.level as (typeof RACK_LEVELS)[number])) {
         return Promise.resolve({ ok: false, error: 'Level harus dipilih dari Level 1 sampai Level 6.' });
       }
@@ -1076,7 +1142,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [callDbPost]
   );
   const updateRack = useCallback(
-    (id: string, input: { rack_name: string; level: string; storloc_id: string }) => {
+    (id: string, input: { rack_name: string; level: string; storloc_id?: string }) => {
       if (!RACK_LEVELS.includes(input.level as (typeof RACK_LEVELS)[number])) {
         return Promise.resolve({ ok: false, error: 'Level harus dipilih dari Level 1 sampai Level 6.' });
       }
@@ -1139,12 +1205,12 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteDepartment = useCallback((id: string) => callDbDelete(`/api/db/departments/${id}`), [callDbDelete]);
 
   const addUser = useCallback(
-    (input: { nik: string; name: string; role: StaffRole; password: string; page_permissions?: PagePermissions }) =>
+    (input: { nik: string; name: string; role: StaffRole; email?: string; password: string; page_permissions?: PagePermissions }) =>
       callDbPost('/api/db/users', input),
     [callDbPost]
   );
   const updateUser = useCallback(
-    (nik: string, input: { name: string; role: StaffRole; password?: string; page_permissions?: PagePermissions }) =>
+    (nik: string, input: { name: string; role: StaffRole; email?: string; password?: string; page_permissions?: PagePermissions }) =>
       callDbPut(`/api/db/users/${encodeURIComponent(nik)}`, input),
     [callDbPut]
   );
@@ -1423,6 +1489,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     loginByNik,
     logoutToAuthScreen,
     changeMyPassword,
+    updateMyEmail,
     syncNow: () => syncNow(),
     getNextBonanNumber,
     submitBatchIn,

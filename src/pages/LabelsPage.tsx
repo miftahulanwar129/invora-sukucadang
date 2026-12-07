@@ -29,6 +29,23 @@ interface PreviewLabelInstance {
   label: MaterialLabel;
 }
 
+function getContrastTextColor(hex: string): string {
+  const clean = hex.replace('#', '').trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#FFFFFF';
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#111827' : '#FFFFFF';
+}
+
+function buildLabelFrameBackground(plColor: string, slColor: string, catColor?: string): string {
+  if (catColor) {
+    return `linear-gradient(90deg, ${plColor} 0%, ${plColor} 26%, ${slColor} 26%, ${slColor} 70%, ${catColor} 70%, ${catColor} 100%)`;
+  }
+  return `linear-gradient(90deg, ${plColor} 0%, ${plColor} 32%, ${slColor} 32%, ${slColor} 100%)`;
+}
+
 export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }) => {
   const {
     currentUser,
@@ -243,7 +260,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     previewSeededRef.current = true;
     setPreviewItems((prev) => [...newInstances, ...prev]);
     setDraftQueue([]);
-    setFeedback({ ok: true, msg: `${res.labels.length} stiker Label 103 (32×64 mm Landscape) ditambahkan ke pratinjau.` });
+    setFeedback({ ok: true, msg: `${res.labels.length} stiker Label 103 (64×32 mm • 3×4) ditambahkan ke pratinjau.` });
   };
 
   const handleDuplicatePreview = (item: PreviewLabelInstance) => {
@@ -630,7 +647,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                     Pratinjau Stiker Label Material ({previewItems.length})
                   </h2>
                   <span className="mt-0.5 inline-block rounded-full bg-[#E8F6F0] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0B5E3B]">
-                    Label 103 (32 × 64 mm • 4 Kolom × 3 Baris • Isi Miring 90°)
+                    Label 103 (64 × 32 mm • 3 Kolom × 4 Baris • Landscape)
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -739,13 +756,16 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                   const slColor = sl?.color || '#0B5E3B';
                   const plColor = pl?.color || '#0B5E3B';
                   const catColor = cat?.color || '#0B5E3B';
+                  const plTextColor = getContrastTextColor(plColor);
+                  const slTextColor = getContrastTextColor(slColor);
+                  const catTextColor = getContrastTextColor(catColor);
                   const checked = selectedPreviewIds.includes(item.instanceId);
                   const hideWhenPrinting = selectedPreviewIds.length > 0 && !checked;
 
                   return (
                     <div key={item.instanceId} className={`label-103-wrapper ${hideWhenPrinting ? 'no-print' : ''}`}>
                       {/* Toolbar Stiker: Tandai, +1 Salinan, & Hapus */}
-                      <div className="no-print flex w-[32mm] items-center justify-between gap-1 rounded-xl bg-[#F5FBF8] px-1.5 py-1 text-[10px]">
+                      <div className="no-print flex w-[64mm] items-center justify-between gap-1 rounded-xl bg-[#F5FBF8] px-1.5 py-1 text-[10px]">
                         <button
                           type="button"
                           onClick={() => togglePreviewSelection(item.instanceId)}
@@ -778,12 +798,12 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                         </div>
                       </div>
 
-                      {/* Stiker Label 103 (32 x 64 mm berdiri, isi miring 90°) */}
+                      {/* Stiker Label 103 (64 x 32 mm landscape, 3 kolom x 4 baris) */}
                       <div
                         className={`label-103-card ${
                           checked ? 'ring-2 ring-[#2E7D32]' : ''
                         }`}
-                        style={{ borderColor: slColor }}
+                        style={{ background: buildLabelFrameBackground(plColor, slColor, cat ? catColor : undefined) }}
                       >
                         <div className="label-103-rotated">
                           {/* Strip Aksen Warna Plant, StorLoc & Kategori agar langsung terlihat jelas */}
@@ -815,21 +835,23 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                           <div className="min-w-0 flex-1 space-y-0.5 leading-tight text-black">
                             <div className="flex flex-wrap items-center gap-1">
                               <span
-                                className="label-103-pill rounded-md px-2 py-0.5 font-mono text-[8px] font-black tracking-wide text-white shadow-2xs"
+                                className="label-103-pill rounded px-1.5 py-[1.5px] font-mono text-[7px] font-black tracking-wide"
                                 style={{
                                   backgroundColor: plColor,
+                                  color: plTextColor,
                                   boxShadow: `inset 0 0 0 999px ${plColor}`,
-                                  border: `1.5px solid ${plColor}`,
+                                  border: '1px solid rgba(17, 24, 39, 0.16)',
                                 }}
                               >
                                 {lbl.plant_code}
                               </span>
                               <span
-                                className="label-103-pill truncate rounded-md px-2 py-0.5 font-mono text-[8px] font-black tracking-wide text-white shadow-2xs"
+                                className="label-103-pill truncate rounded px-1.5 py-[1.5px] font-mono text-[7px] font-black tracking-wide"
                                 style={{
                                   backgroundColor: slColor,
+                                  color: slTextColor,
                                   boxShadow: `inset 0 0 0 999px ${slColor}`,
-                                  border: `1.5px solid ${slColor}`,
+                                  border: '1px solid rgba(17, 24, 39, 0.16)',
                                 }}
                               >
                                 {lbl.storloc_code}
@@ -837,11 +859,12 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                               </span>
                               {cat && (
                                 <span
-                                  className="label-103-pill max-w-full truncate rounded-md px-1.5 py-0.5 text-[7.5px] font-black tracking-wide text-white shadow-2xs"
+                                  className="label-103-pill max-w-full truncate rounded px-1.5 py-[1.5px] text-[7px] font-black tracking-wide"
                                   style={{
                                     backgroundColor: catColor,
+                                    color: catTextColor,
                                     boxShadow: `inset 0 0 0 999px ${catColor}`,
-                                    border: `1.5px solid ${catColor}`,
+                                    border: '1px solid rgba(17, 24, 39, 0.16)',
                                   }}
                                 >
                                   {cat.name}
@@ -869,11 +892,8 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                             className="label-103-qr rounded-md p-0.5"
                             style={{ border: `1.5px solid ${slColor}` }}
                           >
-                            <QrImage value={lbl.qr_token} size={72} color={slColor} />
-                            <span
-                              className="mt-0.5 font-mono text-[6.5px] font-extrabold leading-none"
-                              style={{ color: slColor }}
-                            >
+                            <QrImage value={lbl.qr_token} size={72} color="#111827" />
+                            <span className="mt-0.5 font-mono text-[6.5px] font-extrabold leading-none text-[#111827]">
                               {lbl.qr_token.replace('INVORA:LBL:', '')}
                             </span>
                           </div>
@@ -895,7 +915,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 const selectedPlant = plantsByCode.get(rackPlantCode) ?? plants[0];
                 const plColor = selectedPlant?.color || '#0B5E3B';
                 return (
-                  <div key={r.id} className="label-103-card" style={{ borderColor: plColor }}>
+                  <div key={r.id} className="label-103-card" style={{ background: plColor }}>
                     <div className="label-103-rotated">
                       <div className="label-103-accent-bar" aria-hidden="true">
                         <span
@@ -908,9 +928,10 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <span
-                          className="label-103-pill inline-block rounded-md px-2 py-0.5 font-mono text-[8.5px] font-black tracking-wide text-white shadow-2xs"
+                          className="label-103-pill inline-block rounded-md px-2 py-0.5 font-mono text-[8.5px] font-black tracking-wide shadow-2xs"
                           style={{
                             backgroundColor: plColor,
+                            color: getContrastTextColor(plColor),
                             boxShadow: `inset 0 0 0 999px ${plColor}`,
                             border: `1.5px solid ${plColor}`,
                           }}
@@ -946,7 +967,11 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 const plColor = pl?.color || '#0B5E3B';
                 const catColor = cat?.color || '#0B5E3B';
                 return (
-                  <div key={m.id} className="label-103-card" style={{ borderColor: slColor }}>
+                  <div
+                    key={m.id}
+                    className="label-103-card"
+                    style={{ background: buildLabelFrameBackground(plColor, slColor, cat ? catColor : undefined) }}
+                  >
                     <div className="label-103-rotated">
                       <div className="label-103-accent-bar" aria-hidden="true">
                         <span
@@ -976,32 +1001,35 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1">
                           <span
-                            className="label-103-pill rounded-md px-2 py-0.5 font-mono text-[8px] font-black tracking-wide text-white shadow-2xs"
+                            className="label-103-pill rounded px-1.5 py-[1.5px] font-mono text-[7px] font-black tracking-wide"
                             style={{
                               backgroundColor: plColor,
+                              color: getContrastTextColor(plColor),
                               boxShadow: `inset 0 0 0 999px ${plColor}`,
-                              border: `1.5px solid ${plColor}`,
+                              border: '1px solid rgba(17, 24, 39, 0.16)',
                             }}
                           >
                             {m.plant_code}
                           </span>
                           <span
-                            className="label-103-pill truncate rounded-md px-2 py-0.5 font-mono text-[8px] font-black tracking-wide text-white shadow-2xs"
+                            className="label-103-pill truncate rounded px-1.5 py-[1.5px] font-mono text-[7px] font-black tracking-wide"
                             style={{
                               backgroundColor: slColor,
+                              color: getContrastTextColor(slColor),
                               boxShadow: `inset 0 0 0 999px ${slColor}`,
-                              border: `1.5px solid ${slColor}`,
+                              border: '1px solid rgba(17, 24, 39, 0.16)',
                             }}
                           >
                             {sl?.code ?? '-'}
                           </span>
                           {cat && (
                             <span
-                              className="label-103-pill max-w-full truncate rounded-md px-1.5 py-0.5 text-[7.5px] font-black tracking-wide text-white shadow-2xs"
+                              className="label-103-pill max-w-full truncate rounded px-1.5 py-[1.5px] text-[7px] font-black tracking-wide"
                               style={{
                                 backgroundColor: catColor,
+                                color: getContrastTextColor(catColor),
                                 boxShadow: `inset 0 0 0 999px ${catColor}`,
-                                border: `1.5px solid ${catColor}`,
+                                border: '1px solid rgba(17, 24, 39, 0.16)',
                               }}
                             >
                               {cat.name}
@@ -1016,7 +1044,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                         className="label-103-qr rounded-md p-0.5"
                         style={{ border: `1.5px solid ${slColor}` }}
                       >
-                        <QrImage value={`INVORA:ITEM:${m.code}`} size={72} color={slColor} />
+                        <QrImage value={`INVORA:ITEM:${m.code}`} size={72} color="#111827" />
                       </div>
                     </div>
                   </div>

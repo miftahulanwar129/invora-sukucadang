@@ -123,7 +123,6 @@ export const DatabasePage: React.FC = () => {
   // Master Rak
   const [rackName, setRackName] = useState('');
   const [rackLevel, setRackLevel] = useState<string>(RACK_LEVELS[0]);
-  const [rackStorlocId, setRackStorlocId] = useState(storlocs[0]?.id ?? 'sl-mek');
 
   // Master Plant
   const [plantCode, setPlantCode] = useState('');
@@ -146,6 +145,7 @@ export const DatabasePage: React.FC = () => {
   const [userNik, setUserNik] = useState('');
   const [userName, setUserName] = useState('');
   const [userRole, setUserRole] = useState<StaffRole>('operator');
+  const [userEmail, setUserEmail] = useState('');
   const [userPassword, setUserPassword] = useState('');
   const [userPages, setUserPages] = useState<PagePermissions>({ ...DEFAULT_STAFF_PAGES });
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -191,7 +191,6 @@ export const DatabasePage: React.FC = () => {
 
     setRackName('');
     setRackLevel(RACK_LEVELS[0]);
-    setRackStorlocId(storlocs[0]?.id ?? 'sl-mek');
 
     setPlantCode('');
     setPlantName('');
@@ -208,6 +207,7 @@ export const DatabasePage: React.FC = () => {
     setUserNik('');
     setUserName('');
     setUserRole('operator');
+    setUserEmail('');
     setUserPassword('');
     setUserPages({ ...DEFAULT_STAFF_PAGES });
   };
@@ -654,7 +654,7 @@ export const DatabasePage: React.FC = () => {
                   danger: false,
                 });
                 if (!ok) return;
-                const payload = { rack_name: rackName, level: rackLevel, storloc_id: rackStorlocId };
+                const payload = { rack_name: rackName, level: rackLevel };
                 const res = editingId ? await updateRack(editingId, payload) : await addRack(payload);
                 if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan rak.' });
                 else {
@@ -684,11 +684,6 @@ export const DatabasePage: React.FC = () => {
                   {generatedRackCode || 'Isi Nama Rak untuk melihat preview kode'}
                 </p>
               </div>
-              <ClaySelect label="Jalur / StorLoc" value={rackStorlocId} onChange={(e) => setRackStorlocId(e.target.value)}>
-                {storlocs.map((s) => (
-                  <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
-                ))}
-              </ClaySelect>
               <ClayButton type="submit" variant={editingId ? 'dark' : 'primary'} fullWidth>
                 {editingId ? 'Simpan Perubahan Rak' : 'Simpan Master Rak'}
               </ClayButton>
@@ -994,6 +989,7 @@ export const DatabasePage: React.FC = () => {
                   ? await updateUser(editingId, {
                       name: userName,
                       role: userRole,
+                      email: userEmail.trim(),
                       password: userPassword || undefined,
                       page_permissions: userPages,
                     })
@@ -1001,6 +997,7 @@ export const DatabasePage: React.FC = () => {
                       nik: userNik,
                       name: userName,
                       role: userRole,
+                      email: userEmail.trim(),
                       password: userPassword,
                       page_permissions: userPages,
                     });
@@ -1027,6 +1024,13 @@ export const DatabasePage: React.FC = () => {
                 placeholder="Mis: Agus Pratama"
                 value={userName}
                 onChange={(e) => setUserName(e.target.value)}
+              />
+              <ClayInput
+                label="Email Pemulihan (Opsional — untuk Reset Password)"
+                type="email"
+                placeholder="Mis: agus@perusahaan.com"
+                value={userEmail}
+                onChange={(e) => setUserEmail(e.target.value)}
               />
               <ClaySelect label="Role Hak Akses" value={userRole} onChange={(e) => setUserRole(e.target.value as StaffRole)}>
                 <option value="operator">Operator</option>
@@ -1332,7 +1336,6 @@ export const DatabasePage: React.FC = () => {
                           setEditingId(r.id);
                           setRackName(r.rack_name);
                           setRackLevel(r.level);
-                          setRackStorlocId(r.storloc_id);
                           setFeedback(null);
                         }}
                         className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
@@ -1615,6 +1618,7 @@ export const DatabasePage: React.FC = () => {
                             )}
                           </div>
                           <p className="mt-1 text-sm font-extrabold text-[#0B5E3B]">{u.name}</p>
+                          {u.email && <p className="text-[11px] font-semibold text-[#4C6B5D]">{u.email}</p>}
                           <div className="mt-1 flex flex-wrap gap-1">
                             {PAGE_PERMISSION_LABELS.map(({ key, label }) => {
                               const perms = normalizePagePermissions(u.page_permissions, DEFAULT_STAFF_PAGES);
@@ -1644,6 +1648,7 @@ export const DatabasePage: React.FC = () => {
                             setUserNik(u.nik);
                             setUserName(u.name);
                             setUserRole(u.role);
+                            setUserEmail(u.email ?? '');
                             setUserPassword('');
                             setUserPages(normalizePagePermissions(u.page_permissions, DEFAULT_STAFF_PAGES));
                             setFeedback(null);

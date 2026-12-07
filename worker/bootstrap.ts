@@ -16,6 +16,7 @@ const ALPA1_DDL = [
     nik TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('operator', 'admin', 'pengawas')),
+    email TEXT DEFAULT NULL,
     password_hash TEXT NOT NULL,
     pin_hash TEXT DEFAULT NULL,
     page_permissions_json TEXT DEFAULT NULL,
@@ -182,6 +183,16 @@ const ALPA1_DDL = [
     pin_verified INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS password_resets (
+    id TEXT PRIMARY KEY,
+    nik TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (nik) REFERENCES users(nik)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_password_resets_nik ON password_resets(nik, expires_at DESC)`,
 ];
 
 const LABEL_DDL = [
@@ -326,6 +337,24 @@ export async function ensureDatabasesReady(env: Env): Promise<void> {
           )
         );
       }
+      const userCols = await env.ALPA1.prepare('PRAGMA table_info(users)').all<{ name: string }>();
+      if (!userCols.results.some((col) => col.name === 'email')) {
+        await env.ALPA1.prepare('ALTER TABLE users ADD COLUMN email TEXT DEFAULT NULL').run();
+      }
+      await env.ALPA1.batch([
+        env.ALPA1.prepare(
+          `CREATE TABLE IF NOT EXISTS password_resets (
+            id TEXT PRIMARY KEY,
+            nik TEXT NOT NULL,
+            token_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used_at INTEGER DEFAULT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            FOREIGN KEY (nik) REFERENCES users(nik)
+          )`
+        ),
+        env.ALPA1.prepare('CREATE INDEX IF NOT EXISTS idx_password_resets_nik ON password_resets(nik, expires_at DESC)'),
+      ]);
       isolateBootstrapped = true;
       return;
     }

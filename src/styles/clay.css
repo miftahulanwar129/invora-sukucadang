@@ -490,11 +490,11 @@ body {
   flex-shrink: 0;
 }
 
-/* Utilitas Cetak Label & QR (Kertas Label 103: 3 kolom x 4 baris, 64 x 32 mm landscape) */
+/* Utilitas Cetak Label & QR (Kertas A4 Portrait: 3 kolom x 4 baris di bagian atas halaman, 64 x 32 mm) */
 @media print {
   @page {
-    size: 205mm 150mm;
-    margin: 6.5mm 4mm;
+    size: A4 portrait;
+    margin: 10mm 5.5mm;
   }
   *,
   *::before,
@@ -538,11 +538,19 @@ body {
     padding: 0 !important;
     margin: 0 !important;
   }
+  .label-103-sheet {
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+  .label-103-sheet:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
   .label-103-grid {
     display: grid !important;
     grid-template-columns: repeat(3, 64mm) !important;
     grid-auto-rows: 32mm !important;
-    column-gap: 2.5mm !important;
+    column-gap: 3.5mm !important;
     row-gap: 3mm !important;
     justify-content: start !important;
   }

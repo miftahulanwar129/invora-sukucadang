@@ -746,8 +746,25 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 </p>
               </ClayCard>
             ) : (
-              <div className="label-103-grid">
-                {previewItems.map((item) => {
+              <div className="space-y-4">
+                {Array.from({ length: Math.ceil(previewItems.length / 12) }, (_, sheetIdx) => {
+                  const sheetItems = previewItems.slice(sheetIdx * 12, (sheetIdx + 1) * 12);
+                  const sheetHasPrintable =
+                    selectedPreviewIds.length === 0 ||
+                    sheetItems.some((item) => selectedPreviewIds.includes(item.instanceId));
+
+                  return (
+                    <div
+                      key={`sheet-${sheetIdx}`}
+                      className={`label-103-sheet ${!sheetHasPrintable ? 'no-print' : ''}`}
+                    >
+                      {previewItems.length > 12 && (
+                        <p className="no-print mb-2 text-[11px] font-extrabold uppercase text-[#4C6B5D]">
+                          Lembar {sheetIdx + 1} ({sheetItems.length} stiker)
+                        </p>
+                      )}
+                      <div className="label-103-grid">
+                        {sheetItems.map((item) => {
                   const lbl = item.label;
                   const sl = storlocsById.get(lbl.storloc_id);
                   const pl = plantsByCode.get(lbl.plant_code);
@@ -898,6 +915,10 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                             </span>
                           </div>
                         </div>
+                      </div>
+                    </div>
+                  );
+                        })}
                       </div>
                     </div>
                   );

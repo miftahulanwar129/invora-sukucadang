@@ -129,6 +129,30 @@ export async function getGroupReadDbKeys(env: Env, group: DbGroup): Promise<DbKe
   return keys.length > 0 ? keys : [GROUP_CYCLES[group][0]];
 }
 
+export async function getAllGroupReadDbKeys(env: Env): Promise<Record<DbGroup, DbKey[]>> {
+  const rows = await env.ALPA1.prepare('SELECT group_name, active_db, previous_db FROM pengaturan_rotasi').all<{
+    group_name: DbGroup;
+    active_db: DbKey;
+    previous_db: DbKey | null;
+  }>();
+  const byGroup = new Map(rows.results.map((r) => [r.group_name, r]));
+  const build = (group: DbGroup): DbKey[] => {
+    const row = byGroup.get(group);
+    if (!row) return [GROUP_CYCLES[group][0]];
+    const keys: DbKey[] = [];
+    if (row.active_db && isValidDbKey(row.active_db)) keys.push(row.active_db);
+    if (row.previous_db && isValidDbKey(row.previous_db) && !keys.includes(row.previous_db)) {
+      keys.push(row.previous_db);
+    }
+    return keys.length > 0 ? keys : [GROUP_CYCLES[group][0]];
+  };
+  return {
+    label: build('label'),
+    transaksi: build('transaksi'),
+    penyerahan: build('penyerahan'),
+  };
+}
+
 export async function logSupervisorAudit(
   env: Env,
   supervisor: Pick<SessionUser, 'nik' | 'name'>,

@@ -85,7 +85,7 @@ export const AuthPage: React.FC = () => {
         notify({ type: 'error', title: 'Gagal Reset Sandi', message: json.error || 'Kode verifikasi tidak valid.' });
         return;
       }
-      notify({ type: 'success', title: 'Kata Sandi Direset', message: json.message || 'Silakan masuk dengan sandi baru.' });
+      notify({ type: 'success', title: 'Kata Sandi Direset', message: json.message || 'Silakan masuk dengan sandi baru.', prominent: true });
       setResetMode('none');
       setResetCode('');
       setResetNewPass('');

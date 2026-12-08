@@ -61,6 +61,7 @@ export const ForcePasswordModal: React.FC = () => {
       type: 'success',
       title: 'Kata Sandi Diperbarui',
       message: 'Kata sandi pribadi Anda berhasil diaktifkan. Selamat bekerja!',
+      prominent: true,
     });
   };
 

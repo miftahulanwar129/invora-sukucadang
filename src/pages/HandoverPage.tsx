@@ -116,6 +116,8 @@ export const HandoverPage: React.FC = () => {
   );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [bonanSort, setBonanSort] = useState<'newest' | 'oldest' | 'bonan-asc' | 'bonan-desc' | 'receiver-asc'>('newest');
+  const [closedDateSort, setClosedDateSort] = useState<'date-desc' | 'date-asc' | 'count-desc' | 'count-asc'>('date-desc');
   const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
 
   useEffect(() => {
@@ -218,8 +220,13 @@ export const HandoverPage: React.FC = () => {
           storlocs: Array.from(slMap.entries()).map(([code, color]) => ({ code, color })),
         };
       })
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [closedRowsAll]);
+      .sort((a, b) => {
+        if (closedDateSort === 'date-asc') return a.date.localeCompare(b.date);
+        if (closedDateSort === 'count-desc') return b.bonanCount - a.bonanCount || b.date.localeCompare(a.date);
+        if (closedDateSort === 'count-asc') return a.bonanCount - b.bonanCount || b.date.localeCompare(a.date);
+        return b.date.localeCompare(a.date);
+      });
+  }, [closedDateSort, closedRowsAll]);
 
   const activeSourceRows = useMemo(() => {
     if (subTab === 'OPEN') return openRowsAll;
@@ -247,7 +254,22 @@ export const HandoverPage: React.FC = () => {
     });
   }, [activeSourceRows, filterDate, filterStorloc, search]);
 
-  const groupedBonans = useMemo(() => groupRowsByBonan(filteredRows), [filteredRows]);
+  const groupedBonans = useMemo(() => {
+    const groups = groupRowsByBonan(filteredRows);
+    const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    return [...groups].sort((a, b) => {
+      const firstA = a.rows[0];
+      const firstB = b.rows[0];
+      if (bonanSort === 'bonan-asc') return collator.compare(a.noBonan, b.noBonan);
+      if (bonanSort === 'bonan-desc') return collator.compare(b.noBonan, a.noBonan);
+      if (bonanSort === 'receiver-asc') {
+        return collator.compare(firstA?.receiverName ?? '', firstB?.receiverName ?? '');
+      }
+      const timeA = firstA ? Date.parse(firstA.createdAt) || 0 : 0;
+      const timeB = firstB ? Date.parse(firstB.createdAt) || 0 : 0;
+      return bonanSort === 'oldest' ? timeA - timeB : timeB - timeA;
+    });
+  }, [bonanSort, filteredRows]);
   const totalPages = Math.max(1, Math.ceil(groupedBonans.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pagedBonans = useMemo(
@@ -312,6 +334,7 @@ export const HandoverPage: React.FC = () => {
       type: 'success',
       title: 'Data Penyerahan Disimpan',
       message: summaryParts.length > 0 ? summaryParts.join(' • ') : `${pendingUpdates.length} status diperbarui.`,
+      prominent: true,
     });
   };
 
@@ -563,7 +586,7 @@ export const HandoverPage: React.FC = () => {
       {/* Daftar Data Penyerahan Berdasarkan Tanggal di Halaman CLOSED */}
       {subTab === 'CLOSED' && !selectedClosedDate && (
         <ClayCard className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
                 Daftar Data Penyerahan (CLOSED)
@@ -572,9 +595,22 @@ export const HandoverPage: React.FC = () => {
                 Klik salah satu tanggal untuk membuka isi tabel Data Penyerahan pada tanggal tersebut
               </p>
             </div>
-            <span className="rounded-full bg-[#E8F6F0] px-3 py-1 text-xs font-extrabold text-[#0B5E3B]">
-              {closedBatches.length} Dokumen
-            </span>
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Urutkan daftar tanggal penyerahan"
+                value={closedDateSort}
+                onChange={(e) => setClosedDateSort(e.target.value as typeof closedDateSort)}
+                className="clay-input min-h-[44px] w-48 px-3 py-1.5 text-xs font-bold"
+              >
+                <option value="date-desc">Urut: Tanggal Terbaru</option>
+                <option value="date-asc">Urut: Tanggal Terlama</option>
+                <option value="count-desc">Urut: Bonan Terbanyak</option>
+                <option value="count-asc">Urut: Bonan Paling Sedikit</option>
+              </select>
+              <span className="rounded-full bg-[#E8F6F0] px-3 py-1 text-xs font-extrabold text-[#0B5E3B]">
+                {closedBatches.length} Dokumen
+              </span>
+            </div>
           </div>
 
           {closedBatches.length === 0 ? (
@@ -715,6 +751,22 @@ export const HandoverPage: React.FC = () => {
                     Kartu
                   </button>
                 </div>
+
+                <select
+                  aria-label="Urutkan data penyerahan"
+                  value={bonanSort}
+                  onChange={(e) => {
+                    setBonanSort(e.target.value as typeof bonanSort);
+                    setPage(1);
+                  }}
+                  className="clay-input min-h-[44px] w-48 px-2.5 py-1 text-xs font-bold"
+                >
+                  <option value="newest">Urut: Waktu Terbaru</option>
+                  <option value="oldest">Urut: Waktu Terlama</option>
+                  <option value="bonan-asc">Urut: No Bonan (A-Z)</option>
+                  <option value="bonan-desc">Urut: No Bonan (Z-A)</option>
+                  <option value="receiver-asc">Urut: Penerima (A-Z)</option>
+                </select>
 
                 <select
                   aria-label="Jumlah Bonan per halaman"

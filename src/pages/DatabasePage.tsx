@@ -100,6 +100,7 @@ export const DatabasePage: React.FC = () => {
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterCategory, setFilterCategory] = useState('all');
   const [filterStorloc, setFilterStorloc] = useState('all');
+  const [dbSort, setDbSort] = useState<'primary-asc' | 'primary-desc' | 'secondary-asc' | 'secondary-desc'>('primary-asc');
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -181,6 +182,7 @@ export const DatabasePage: React.FC = () => {
       type: feedback.ok ? 'success' : 'error',
       title: feedback.ok ? 'Berhasil' : 'Perhatian',
       message: feedback.msg,
+      prominent: true,
     });
   }, [feedback, notify]);
 
@@ -404,6 +406,46 @@ export const DatabasePage: React.FC = () => {
 
   const q = search.trim().toLowerCase();
   const activeDbFilterCount = tab === 'materials' && filterCategory !== 'all' ? 1 : 0;
+  const dbCollator = useMemo(() => new Intl.Collator('id', { numeric: true, sensitivity: 'base' }), []);
+  const sortDbItems = <T,>(items: T[], getPrimary: (item: T) => string, getSecondary: (item: T) => string): T[] =>
+    [...items].sort((a, b) => {
+      if (dbSort === 'primary-asc') return dbCollator.compare(getPrimary(a), getPrimary(b));
+      if (dbSort === 'primary-desc') return dbCollator.compare(getPrimary(b), getPrimary(a));
+      if (dbSort === 'secondary-asc') return dbCollator.compare(getSecondary(a), getSecondary(b));
+      return dbCollator.compare(getSecondary(b), getSecondary(a));
+    });
+  const dbSortLabels = useMemo(() => {
+    if (tab === 'racks') {
+      return {
+        pAsc: 'Urut: Kode Rak (A-Z)',
+        pDesc: 'Urut: Kode Rak (Z-A)',
+        sAsc: 'Urut: Level (1-6)',
+        sDesc: 'Urut: Level (6-1)',
+      };
+    }
+    if (tab === 'categories' || tab === 'departments') {
+      return {
+        pAsc: 'Urut: Nama (A-Z)',
+        pDesc: 'Urut: Nama (Z-A)',
+        sAsc: 'Urut: ID (A-Z)',
+        sDesc: 'Urut: ID (Z-A)',
+      };
+    }
+    if (tab === 'users') {
+      return {
+        pAsc: 'Urut: NIK (A-Z)',
+        pDesc: 'Urut: NIK (Z-A)',
+        sAsc: 'Urut: Nama (A-Z)',
+        sDesc: 'Urut: Nama (Z-A)',
+      };
+    }
+    return {
+      pAsc: 'Urut: Kode (A-Z)',
+      pDesc: 'Urut: Kode (Z-A)',
+      sAsc: 'Urut: Nama (A-Z)',
+      sDesc: 'Urut: Nama (Z-A)',
+    };
+  }, [tab]);
 
   const visibleDeletableIds = useMemo(() => {
     if (tab === 'materials') {
@@ -1131,15 +1173,27 @@ export const DatabasePage: React.FC = () => {
                   )}
                 </ClayButton>
               )}
+              <select
+                aria-label="Urutkan data master"
+                value={dbSort}
+                onChange={(e) => setDbSort(e.target.value as typeof dbSort)}
+                className="clay-input min-h-[44px] w-full sm:w-48 px-3 py-2 text-xs font-bold"
+              >
+                <option value="primary-asc">{dbSortLabels.pAsc}</option>
+                <option value="primary-desc">{dbSortLabels.pDesc}</option>
+                <option value="secondary-asc">{dbSortLabels.sAsc}</option>
+                <option value="secondary-desc">{dbSortLabels.sDesc}</option>
+              </select>
               <div className="relative flex-1 sm:w-56">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B5E3B]" />
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B5E3B]" />
                 <input
                   type="search"
+                  aria-label="Cari di tabel database"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Cari di tabel..."
                   style={{ paddingLeft: '2.3rem' }}
-                  className="clay-input min-h-[42px] py-2 text-xs"
+                  className="clay-input min-h-[44px] py-2 text-xs"
                 />
               </div>
             </div>
@@ -1232,12 +1286,14 @@ export const DatabasePage: React.FC = () => {
 
           <div className="max-h-[540px] space-y-2 overflow-y-auto pr-1">
             {tab === 'materials' &&
-              materials
-                .filter((m) => {
+              sortDbItems(
+                materials.filter((m) => {
                   if (filterCategory !== 'all' && m.category_id !== filterCategory) return false;
                   return !q || m.code.toLowerCase().includes(q) || m.name.toLowerCase().includes(q);
-                })
-                .map((m) => (
+                }),
+                (m) => m.code,
+                (m) => m.name
+              ).map((m) => (
                   <div
                     key={m.id}
                     className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-xs ${
@@ -1295,11 +1351,11 @@ export const DatabasePage: React.FC = () => {
                 ))}
 
             {tab === 'racks' &&
-              racks
-                .filter((r) => {
-                  return !q || r.code.toLowerCase().includes(q) || r.rack_name.toLowerCase().includes(q);
-                })
-                .map((r) => (
+              sortDbItems(
+                racks.filter((r) => !q || r.code.toLowerCase().includes(q) || r.rack_name.toLowerCase().includes(q)),
+                (r) => r.code,
+                (r) => r.level
+              ).map((r) => (
                   <div
                     key={r.id}
                     className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-xs ${
@@ -1351,9 +1407,11 @@ export const DatabasePage: React.FC = () => {
                 ))}
 
             {tab === 'plants' &&
-              plants
-                .filter((p) => !q || p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
-                .map((p) => (
+              sortDbItems(
+                plants.filter((p) => !q || p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)),
+                (p) => p.code,
+                (p) => p.name
+              ).map((p) => (
                   <div
                     key={p.code}
                     className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-xs ${
@@ -1410,9 +1468,11 @@ export const DatabasePage: React.FC = () => {
                 ))}
 
             {tab === 'storlocs' &&
-              storlocs
-                .filter((s) => !q || s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q))
-                .map((s) => (
+              sortDbItems(
+                storlocs.filter((s) => !q || s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)),
+                (s) => s.code,
+                (s) => s.name
+              ).map((s) => (
                   <div
                     key={s.id}
                     className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-xs ${
@@ -1471,9 +1531,11 @@ export const DatabasePage: React.FC = () => {
                 ))}
 
             {tab === 'categories' &&
-              categories
-                .filter((c) => !q || c.name.toLowerCase().includes(q))
-                .map((c) => (
+              sortDbItems(
+                categories.filter((c) => !q || c.name.toLowerCase().includes(q)),
+                (c) => c.name,
+                (c) => c.id
+              ).map((c) => (
                   <div
                     key={c.id}
                     className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-xs ${
@@ -1528,9 +1590,11 @@ export const DatabasePage: React.FC = () => {
                 ))}
 
             {tab === 'departments' &&
-              departments
-                .filter((d) => !q || d.name.toLowerCase().includes(q))
-                .map((d) => (
+              sortDbItems(
+                departments.filter((d) => !q || d.name.toLowerCase().includes(q)),
+                (d) => d.name,
+                (d) => d.id
+              ).map((d) => (
                   <div
                     key={d.id}
                     className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-xs ${
@@ -1578,9 +1642,11 @@ export const DatabasePage: React.FC = () => {
 
             {tab === 'users' &&
               permissions.canAccessUserDatabase &&
-              users
-                .filter((u) => !q || u.nik.toLowerCase().includes(q) || u.name.toLowerCase().includes(q))
-                .map((u) => {
+              sortDbItems(
+                users.filter((u) => !q || u.nik.toLowerCase().includes(q) || u.name.toLowerCase().includes(q)),
+                (u) => u.nik,
+                (u) => u.name
+              ).map((u) => {
                   const isSelf = currentUser?.nik === u.nik;
                   return (
                     <div

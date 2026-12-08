@@ -37,6 +37,10 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
   const [selectedStorloc, setSelectedStorloc] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyFavorite, setOnlyFavorite] = useState(false);
+  const [materialSort, setMaterialSort] = useState<
+    'relevance' | 'code-asc' | 'code-desc' | 'name-asc' | 'name-desc' | 'stock-desc' | 'stock-asc'
+  >('relevance');
+  const [rackSort, setRackSort] = useState<'code-asc' | 'code-desc' | 'items-desc' | 'items-asc'>('code-asc');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -73,7 +77,7 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
 
   const filteredMaterials = useMemo(() => {
     const fuzzy = searchMaterialsFuzzy(query, materials, racksByMaterial, storlocsById);
-    return fuzzy.filter((m) => {
+    const list = fuzzy.filter((m) => {
       if (onlyFavorite && !favoriteIds.includes(m.id)) return false;
       if (selectedCategory !== 'all' && m.category_id !== selectedCategory) return false;
       if (selectedStorloc !== 'all') {
@@ -83,9 +87,22 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
       }
       return true;
     });
+    if (materialSort === 'relevance') return list;
+    const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    return [...list].sort((a, b) => {
+      if (materialSort === 'code-asc') return collator.compare(a.code, b.code);
+      if (materialSort === 'code-desc') return collator.compare(b.code, a.code);
+      if (materialSort === 'name-asc') return collator.compare(a.name, b.name);
+      if (materialSort === 'name-desc') return collator.compare(b.name, a.name);
+      const qtyA = getMaterialTotalStock(a.id);
+      const qtyB = getMaterialTotalStock(b.id);
+      return materialSort === 'stock-desc' ? qtyB - qtyA : qtyA - qtyB;
+    });
   }, [
     favoriteIds,
     getMaterialStockRows,
+    getMaterialTotalStock,
+    materialSort,
     materials,
     onlyFavorite,
     query,
@@ -97,7 +114,7 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
 
   const filteredRacks = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return racks.filter((r) => {
+    const list = racks.filter((r) => {
       if (selectedStorloc !== 'all' && r.storloc_id !== selectedStorloc) return false;
       if (!q) return true;
       return (
@@ -106,7 +123,15 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
         r.level.toLowerCase().includes(q)
       );
     });
-  }, [query, racks, selectedStorloc]);
+    const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    return [...list].sort((a, b) => {
+      if (rackSort === 'code-asc') return collator.compare(a.code, b.code);
+      if (rackSort === 'code-desc') return collator.compare(b.code, a.code);
+      const cntA = getRackContents(a.id).length;
+      const cntB = getRackContents(b.id).length;
+      return rackSort === 'items-desc' ? cntB - cntA : cntA - cntB;
+    });
+  }, [getRackContents, query, rackSort, racks, selectedStorloc]);
 
   const handleOpenMaterial = (materialId: string) => {
     if (query.trim()) {
@@ -155,40 +180,71 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
         </ClayButton>
       </div>
 
-      {/* Toolbar Tombol Filter & Favorit */}
-      <div className="flex flex-wrap items-center gap-2">
-        <ClayButton
-          variant={filterOpen || activeFilterCount > 0 ? 'primary' : 'white'}
-          onClick={() => setFilterOpen((v) => !v)}
-          aria-expanded={filterOpen}
-          className="px-3.5 text-xs"
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          Filter
-          {activeFilterCount > 0 && (
-            <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-[#0B5E3B]">
-              {activeFilterCount}
-            </span>
-          )}
-        </ClayButton>
-
-        <ClayChip active={onlyFavorite} onClick={() => setOnlyFavorite((v) => !v)}>
-          <Heart className="h-3.5 w-3.5" fill={onlyFavorite ? 'currentColor' : 'none'} />
-          Favorit ({favoriteIds.length})
-        </ClayChip>
-
-        {activeFilterCount > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory('all');
-              setSelectedStorloc('all');
-            }}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#FDECEC] px-3 py-1 text-xs font-bold text-[#8B1A1A]"
+      {/* Toolbar Tombol Filter, Favorit & Urutkan */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ClayButton
+            variant={filterOpen || activeFilterCount > 0 ? 'primary' : 'white'}
+            onClick={() => setFilterOpen((v) => !v)}
+            aria-expanded={filterOpen}
+            className="px-3.5 text-xs"
           >
-            <X className="h-3.5 w-3.5" />
-            Reset Filter
-          </button>
+            <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+            Filter
+            {activeFilterCount > 0 && (
+              <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-[#0B5E3B]">
+                {activeFilterCount}
+              </span>
+            )}
+          </ClayButton>
+
+          <ClayChip active={onlyFavorite} onClick={() => setOnlyFavorite((v) => !v)}>
+            <Heart aria-hidden="true" className="h-3.5 w-3.5" fill={onlyFavorite ? 'currentColor' : 'none'} />
+            Favorit ({favoriteIds.length})
+          </ClayChip>
+
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('all');
+                setSelectedStorloc('all');
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[#FDECEC] px-3.5 py-1 text-xs font-bold text-[#8B1A1A]"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+              Reset Filter
+            </button>
+          )}
+        </div>
+
+        {tab === 'materials' ? (
+          <select
+            aria-label="Urutkan daftar barang"
+            value={materialSort}
+            onChange={(e) => setMaterialSort(e.target.value as typeof materialSort)}
+            className="clay-input min-h-[44px] w-full sm:w-52 px-3 py-1.5 text-xs font-bold"
+          >
+            <option value="relevance">Urut: Paling Relevan</option>
+            <option value="code-asc">Urut: Kode Barang (A-Z)</option>
+            <option value="code-desc">Urut: Kode Barang (Z-A)</option>
+            <option value="name-asc">Urut: Nama Barang (A-Z)</option>
+            <option value="name-desc">Urut: Nama Barang (Z-A)</option>
+            <option value="stock-desc">Urut: Stok Terbanyak</option>
+            <option value="stock-asc">Urut: Stok Paling Sedikit</option>
+          </select>
+        ) : (
+          <select
+            aria-label="Urutkan daftar rak"
+            value={rackSort}
+            onChange={(e) => setRackSort(e.target.value as typeof rackSort)}
+            className="clay-input min-h-[44px] w-full sm:w-52 px-3 py-1.5 text-xs font-bold"
+          >
+            <option value="code-asc">Urut: Kode Rak (A-Z)</option>
+            <option value="code-desc">Urut: Kode Rak (Z-A)</option>
+            <option value="items-desc">Urut: Isi Rak Terbanyak</option>
+            <option value="items-asc">Urut: Isi Rak Paling Sedikit</option>
+          </select>
         )}
       </div>
 

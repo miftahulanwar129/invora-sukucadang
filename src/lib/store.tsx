@@ -34,6 +34,8 @@ export interface GooeyToastItem {
   type: 'success' | 'error' | 'warning' | 'info';
   title: string;
   message?: string;
+  prominent?: boolean;
+  durationMs?: number;
 }
 
 export interface ConfirmDialogOptions {
@@ -82,6 +84,8 @@ interface InvoraContextValue {
   toasts: GooeyToastItem[];
   notify: (input: Omit<GooeyToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
+  pauseToast: (id: string) => void;
+  resumeToast: (id: string) => void;
   confirmAction: (options: ConfirmDialogOptions) => Promise<boolean>;
   isOnline: boolean;
   isSyncing: boolean;
@@ -151,6 +155,10 @@ interface InvoraContextValue {
   }) => Promise<{ ok: boolean; error?: string }>;
   submitReturn: (input: { noBonan: string; reason: string; items: TxBatchLineInput[] }) => Promise<{ ok: boolean; error?: string }>;
   submitBatchAdjust: (items: TxBatchLineInput[], notes: string) => Promise<{ ok: boolean; error?: string }>;
+  editStockCard: (
+    stockId: string,
+    input: { rackId: string; storlocId: string; plantCode: string; qty: number; reason: string }
+  ) => Promise<{ ok: boolean; error?: string }>;
   undoTransaction: (txId: string) => Promise<{ ok: boolean; error?: string }>;
   saveHandoverStatuses: (
     updates: { id: string; status: HandoverStatus; handoverDate?: string | null }[],
@@ -271,6 +279,14 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [toasts, setToasts] = useState<GooeyToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmDialogOptions | null>(null);
   const confirmResolverRef = useRef<((accepted: boolean) => void) | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const lastSyncAttemptMsRef = useRef<number>(0);
+  const snapshotEtagRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    authTokenRef.current = authToken;
+  }, [authToken]);
 
   const confirmAction = useCallback((options: ConfirmDialogOptions): Promise<boolean> => {
     if (confirmResolverRef.current) {
@@ -312,17 +328,82 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  const toastTimersRef = useRef<Map<string, { timerId: number; remaining: number; startedAt: number }>>(new Map());
+
+  const clearToastTimer = useCallback((id: string) => {
+    const entry = toastTimersRef.current.get(id);
+    if (entry) {
+      window.clearTimeout(entry.timerId);
+      toastTimersRef.current.delete(id);
+    }
   }, []);
 
-  const notify = useCallback((input: Omit<GooeyToastItem, 'id'>) => {
-    const id = crypto.randomUUID();
-    setToasts((prev) => [{ ...input, id }, ...prev].slice(0, 3));
-    window.setTimeout(() => {
+  const dismissToast = useCallback(
+    (id: string) => {
+      clearToastTimer(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    },
+    [clearToastTimer]
+  );
+
+  const scheduleToastDismiss = useCallback(
+    (id: string, durationMs: number) => {
+      clearToastTimer(id);
+      if (durationMs <= 0) return;
+      const startedAt = Date.now();
+      const timerId = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+      toastTimersRef.current.set(id, { timerId, remaining: durationMs, startedAt });
+    },
+    [clearToastTimer]
+  );
+
+  const pauseToast = useCallback((id: string) => {
+    const entry = toastTimersRef.current.get(id);
+    if (!entry) return;
+    window.clearTimeout(entry.timerId);
+    const elapsed = Date.now() - entry.startedAt;
+    entry.remaining = Math.max(400, entry.remaining - elapsed);
   }, []);
+
+  const resumeToast = useCallback(
+    (id: string) => {
+      const entry = toastTimersRef.current.get(id);
+      if (!entry) return;
+      scheduleToastDismiss(id, entry.remaining);
+    },
+    [scheduleToastDismiss]
+  );
+
+  const notify = useCallback(
+    (input: Omit<GooeyToastItem, 'id'>) => {
+      const prominent = input.prominent ?? input.type === 'error';
+      const defaultDuration = prominent ? (input.type === 'error' ? 0 : 4500) : 2400;
+      const durationMs = input.durationMs ?? defaultDuration;
+      const id = crypto.randomUUID();
+      const nextItem: GooeyToastItem = { ...input, id, prominent, durationMs };
+
+      setToasts((prev) => {
+        // Anti-duplikat: hapus item yang sama agar tidak menumpuk
+        const deduped = prev.filter(
+          (t) => !(t.type === input.type && t.title === input.title && (t.message ?? '') === (input.message ?? ''))
+        );
+        if (prominent) {
+          // Maksimal 1 notifikasi tengah aktif sekaligus; ganti yang lama
+          const withoutOldProminent = deduped.filter((t) => !t.prominent);
+          return [nextItem, ...withoutOldProminent].slice(0, 3);
+        }
+        const prominentItems = deduped.filter((t) => t.prominent);
+        const miniItems = deduped.filter((t) => !t.prominent).slice(0, 1);
+        return [...prominentItems, nextItem, ...miniItems];
+      });
+
+      scheduleToastDismiss(id, durationMs);
+    },
+    [scheduleToastDismiss]
+  );
 
   const pageAccess = useMemo<PagePermissions>(() => {
     if (role === 'guest' || !role) return { ...DEFAULT_GUEST_PAGES };
@@ -390,13 +471,14 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       offlineDb.kv.get('last_sync_at'),
     ]);
 
-    setUsers(usr.filter((u) => u.is_active !== 0));
-    setPlants(pl);
-    setStorlocs(sl);
-    setCategories(cat);
-    setDepartments(dep);
-    setRacks(rk.filter((r) => r.is_active !== 0));
-    setMaterials(mat.filter((m) => m.is_active !== 0));
+    const naturalCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    setUsers(usr.filter((u) => u.is_active !== 0).sort((a, b) => naturalCollator.compare(a.nik, b.nik)));
+    setPlants([...pl].sort((a, b) => naturalCollator.compare(a.code, b.code)));
+    setStorlocs([...sl].sort((a, b) => naturalCollator.compare(a.code, b.code)));
+    setCategories([...cat].sort((a, b) => naturalCollator.compare(a.name, b.name)));
+    setDepartments([...dep].sort((a, b) => naturalCollator.compare(a.name, b.name)));
+    setRacks(rk.filter((r) => r.is_active !== 0).sort((a, b) => naturalCollator.compare(a.code, b.code)));
+    setMaterials(mat.filter((m) => m.is_active !== 0).sort((a, b) => naturalCollator.compare(a.code, b.code)));
     setStocks(stk);
     setBonans([...bns].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
     setTransactions([...tx].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
@@ -474,62 +556,92 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   }, []);
 
+  const FOCUS_SYNC_COOLDOWN_MS = 30_000;
+
   const syncNow = useCallback(
-    async (tokenOverride?: string | null) => {
+    async (tokenOverride?: string | null, options?: { respectCooldown?: boolean; bypassEtag?: boolean }) => {
       if (!navigator.onLine) {
         setBackendMode('offline-local');
         return;
       }
-      setIsSyncing(true);
-      try {
-        const tok = tokenOverride ?? authToken;
-        const headers: Record<string, string> = {};
-        if (tok && !tok.startsWith('offline-demo-')) {
-          headers.Authorization = `Bearer ${tok}`;
-        }
+      if (options?.respectCooldown && Date.now() - lastSyncAttemptMsRef.current < FOCUS_SYNC_COOLDOWN_MS) {
+        return;
+      }
+      if (syncInFlightRef.current) {
+        return syncInFlightRef.current;
+      }
 
-        // Putar ulang antrean mutasi offline (syncQueue) jika ada
-        const queued = await offlineDb.syncQueue.orderBy('createdAt').toArray();
-        if (queued.length > 0 && tok && !tok.startsWith('offline-demo-')) {
-          let syncedCount = 0;
-          for (const qItem of queued) {
-            try {
-              const qRes = await fetch(qItem.endpoint, {
-                method: qItem.method,
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
-                body: qItem.payloadJson,
-              });
-              if (qRes.ok || qRes.status === 400 || qRes.status === 409) {
-                if (qItem.id !== undefined) await offlineDb.syncQueue.delete(qItem.id);
-                if (qRes.ok) syncedCount += 1;
+      const task = (async () => {
+        lastSyncAttemptMsRef.current = Date.now();
+        setIsSyncing(true);
+        try {
+          const tok = tokenOverride !== undefined ? tokenOverride : authTokenRef.current;
+          const headers: Record<string, string> = {};
+          if (tok && !tok.startsWith('offline-demo-')) {
+            headers.Authorization = `Bearer ${tok}`;
+          }
+
+          // Putar ulang antrean mutasi offline (syncQueue) jika ada
+          const queued = await offlineDb.syncQueue.orderBy('createdAt').toArray();
+          if (queued.length > 0 && tok && !tok.startsWith('offline-demo-')) {
+            let syncedCount = 0;
+            for (const qItem of queued) {
+              try {
+                const qRes = await fetch(qItem.endpoint, {
+                  method: qItem.method,
+                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+                  body: qItem.payloadJson,
+                });
+                if (qRes.ok || qRes.status === 400 || qRes.status === 409) {
+                  if (qItem.id !== undefined) await offlineDb.syncQueue.delete(qItem.id);
+                  if (qRes.ok) syncedCount += 1;
+                }
+              } catch {
+                break;
               }
-            } catch {
-              break;
+            }
+            if (syncedCount > 0) {
+              snapshotEtagRef.current = null;
+              notify({
+                type: 'success',
+                title: 'Antrean Offline Tersinkron',
+                message: `${syncedCount} transaksi offline berhasil dikirim ke server D1.`,
+              });
             }
           }
-          if (syncedCount > 0) {
-            notify({
-              type: 'success',
-              title: 'Antrean Offline Tersinkron',
-              message: `${syncedCount} transaksi offline berhasil dikirim ke server D1.`,
-            });
-          }
-        }
 
-        const res = await fetch('/api/snapshot', { headers });
-        if (!res.ok) throw new Error('Snapshot gagal');
-        const snap = (await res.json()) as SnapshotPayload;
-        await persistSnapshotToIndexedDb(snap);
-        await loadFromIndexedDb();
-        setBackendMode('cloudflare-d1');
-        setLastSyncAt(snap.serverTime ?? new Date().toISOString());
-      } catch {
-        setBackendMode('offline-local');
-      } finally {
-        setIsSyncing(false);
-      }
+          if (!options?.bypassEtag && snapshotEtagRef.current) {
+            headers['If-None-Match'] = snapshotEtagRef.current;
+          }
+
+          const res = await fetch('/api/snapshot', { headers, credentials: 'same-origin' });
+          if (res.status === 304) {
+            const newEtag = res.headers.get('ETag');
+            if (newEtag) snapshotEtagRef.current = newEtag;
+            setBackendMode('cloudflare-d1');
+            setLastSyncAt(new Date().toISOString());
+            return;
+          }
+          if (!res.ok) throw new Error('Snapshot gagal');
+          const newEtag = res.headers.get('ETag');
+          if (newEtag) snapshotEtagRef.current = newEtag;
+          const snap = (await res.json()) as SnapshotPayload;
+          await persistSnapshotToIndexedDb(snap);
+          await loadFromIndexedDb();
+          setBackendMode('cloudflare-d1');
+          setLastSyncAt(snap.serverTime ?? new Date().toISOString());
+        } catch {
+          setBackendMode('offline-local');
+        } finally {
+          setIsSyncing(false);
+          syncInFlightRef.current = null;
+        }
+      })();
+
+      syncInFlightRef.current = task;
+      return task;
     },
-    [authToken, loadFromIndexedDb, notify, persistSnapshotToIndexedDb]
+    [loadFromIndexedDb, notify, persistSnapshotToIndexedDb]
   );
 
   useEffect(() => {
@@ -556,14 +668,9 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
-        void syncNow();
+        void syncNow(undefined, { respectCooldown: true });
       }
     };
-    const syncTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        void syncNow();
-      }
-    }, 10_000);
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -571,7 +678,6 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       active = false;
-      window.clearInterval(syncTimer);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('focus', onFocusOrVisible);
@@ -580,6 +686,8 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [loadFromIndexedDb, persistSnapshotToIndexedDb, syncNow]);
 
   const enterGuestMode = useCallback(async () => {
+    snapshotEtagRef.current = null;
+    authTokenRef.current = null;
     setRole('guest');
     setCurrentUser(null);
     setAuthToken(null);
@@ -604,14 +712,17 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
         const data = (await res.json()) as { ok?: boolean; token?: string; user?: AppUser; error?: string };
         if (res.ok && data.user) {
+          const nextToken = data.token ?? 'cookie-session';
+          snapshotEtagRef.current = null;
+          authTokenRef.current = nextToken;
           setRole(data.user.role);
           setCurrentUser(data.user);
-          setAuthToken(data.token ?? 'cookie-session');
+          setAuthToken(nextToken);
           await offlineDb.kv.put({ key: 'auth_role', value: data.user.role });
           // Sesi online dikelola via cookie HttpOnly; hapus auth_token mentah dari IndexedDB
           await offlineDb.kv.delete('auth_token');
           await offlineDb.kv.put({ key: 'auth_user', value: JSON.stringify(data.user) });
-          await syncNow(data.token);
+          await syncNow(nextToken, { bypassEtag: true });
           return { ok: true };
         }
         if (res.status === 401 || res.status === 400 || res.status === 429) {
@@ -660,6 +771,8 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch {
         // Abaikan jika offline
       }
+      snapshotEtagRef.current = null;
+      authTokenRef.current = null;
       setRole(null);
       setCurrentUser(null);
       setAuthToken(null);
@@ -958,6 +1071,31 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [authHeaders, currentUser, permissions.canAdjust, syncNow]
+  );
+
+  const editStockCard = useCallback(
+    async (
+      stockId: string,
+      input: { rackId: string; storlocId: string; plantCode: string; qty: number; reason: string }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || (pageAccess.binloc !== 'full' && pageAccess.transactions !== 'full')) {
+        return { ok: false, error: 'Akun Anda tidak memiliki akses penuh untuk mengedit kartu stok.' };
+      }
+      try {
+        const res = await fetch(`/api/stocks/${stockId}`, {
+          method: 'PUT',
+          headers: authHeaders,
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok) return { ok: false, error: data.error || 'Gagal menyimpan perubahan kartu stok.' };
+        await syncNow();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server D1.' };
+      }
+    },
+    [authHeaders, currentUser, pageAccess.binloc, pageAccess.transactions, syncNow]
   );
 
   const undoTransaction = useCallback(
@@ -1458,6 +1596,8 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     toasts,
     notify,
     dismissToast,
+    pauseToast,
+    resumeToast,
     confirmAction,
     isOnline,
     isSyncing,
@@ -1497,6 +1637,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     submitMutation,
     submitReturn,
     submitBatchAdjust,
+    editStockCard,
     undoTransaction,
     saveHandoverStatuses,
     createLabelsBatch,

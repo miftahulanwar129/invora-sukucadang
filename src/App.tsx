@@ -36,13 +36,13 @@ const PageSkeleton: React.FC = () => (
 );
 
 const InvoraShell: React.FC = () => {
-  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme, notify } = useInvora();
+  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme, isOnline, backendMode, pendingSyncCount, notify } = useInvora();
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
   const [activeRackId, setActiveRackId] = useState<string | null>(null);
 
-  const [txPresetType, setTxPresetType] = useState<Exclude<TxType, 'UNDO'>>('IN');
+  const [txPresetType, setTxPresetType] = useState<Exclude<TxType, 'UNDO'> | 'OPNAME'>('IN');
   const [txPresetMaterialId, setTxPresetMaterialId] = useState<string>('');
   const [labelPresetMaterialId, setLabelPresetMaterialId] = useState<string>('');
 
@@ -241,15 +241,33 @@ const InvoraShell: React.FC = () => {
               <p className="text-sm font-extrabold tracking-tight text-[#0B5E3B]">INVORA</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-            className="flex h-11 items-center gap-1.5 rounded-xl bg-[#E8F6F0] px-3 text-xs font-extrabold text-[#0B5E3B] active:scale-95"
-          >
-            {theme === 'dark' ? <Sun aria-hidden="true" className="h-4 w-4 text-[#FFD180]" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
-            {theme === 'dark' ? 'Terang' : 'Gelap'}
-          </button>
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
+                isOnline && backendMode === 'cloudflare-d1'
+                  ? 'bg-[#E8F6F0] text-[#0B5E3B]'
+                  : 'bg-[#FFF5D9] text-[#7A4B00]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  isOnline && backendMode === 'cloudflare-d1' ? 'bg-[#2E7D32]' : 'bg-[#B45309]'
+                }`}
+              />
+              {isOnline && backendMode === 'cloudflare-d1' ? 'D1 Online' : 'Lokal'}
+              {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+              className="flex h-11 items-center gap-1.5 rounded-xl bg-[#E8F6F0] px-3 text-xs font-extrabold text-[#0B5E3B] active:scale-95"
+            >
+              {theme === 'dark' ? <Sun aria-hidden="true" className="h-4 w-4 text-[#FFD180]" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
+              {theme === 'dark' ? 'Terang' : 'Gelap'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -258,9 +276,17 @@ const InvoraShell: React.FC = () => {
         {activeTab === 'home' && pageAccess.home !== 'none' && (
           <DashboardPage
             onOpenMaterial={openMaterial}
+            onOpenScanner={openScanner}
+            onQuickTransaction={handleQuickTransaction}
+            onQuickLabel={handleQuickLabel}
             onGoTransaction={(type) => {
               if (pageAccess.transactions === 'none') return;
               setTxPresetType(type);
+              navigateTab('transactions');
+            }}
+            onGoStockOpname={() => {
+              if (pageAccess.transactions === 'none') return;
+              setTxPresetType('OPNAME');
               navigateTab('transactions');
             }}
             onGoHandover={() => pageAccess.handover !== 'none' && navigateTab('handover')}

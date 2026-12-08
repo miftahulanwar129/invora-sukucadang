@@ -14,6 +14,7 @@ import {
   buildQueueInsertStmt,
   completeQueueByIds,
   getActiveDbKey,
+  getAllGroupReadDbKeys,
   getDbByKey,
   getGroupReadDbKeys,
   logSupervisorAudit,
@@ -87,9 +88,49 @@ function parsePagePermissions(raw: unknown): PagePermissions {
 
 const app = new Hono<{ Bindings: Env }>();
 
+const NO_SYNC_BUMP_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/profile/password',
+  '/api/profile/pin',
+]);
+
+async function getSyncVersion(db: D1Database): Promise<number> {
+  try {
+    const row = await db.prepare("SELECT version FROM sync_meta WHERE id = 'global'").first<{ version: number }>();
+    return row?.version ?? 1;
+  } catch {
+    return 1;
+  }
+}
+
+async function bumpSyncVersion(db: D1Database): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO sync_meta (id, version, updated_at) VALUES ('global', 2, datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET version = version + 1, updated_at = datetime('now')`
+      )
+      .run();
+  } catch {
+    // Abaikan jika gagal update versi agar mutasi utama tetap berhasil
+  }
+}
+
 app.use('/api/*', async (c, next) => {
   await ensureDatabasesReady(c.env);
   await next();
+  const method = c.req.method.toUpperCase();
+  if (
+    (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') &&
+    c.res.status >= 200 &&
+    c.res.status < 300 &&
+    !NO_SYNC_BUMP_PATHS.has(c.req.path)
+  ) {
+    await bumpSyncVersion(c.env.ALPA1);
+  }
 });
 
 async function getOptionalAuth(c: {
@@ -182,15 +223,30 @@ app.get('/api/health', (c) => {
 
 app.get('/api/snapshot', async (c) => {
   const db = c.env.ALPA1;
-  const session = await getActiveSessionUser(c);
+  const [session, syncVersion] = await Promise.all([getActiveSessionUser(c), getSyncVersion(db)]);
   const canSeeUsers = session ? isSupervisorRole(session.role) : false;
   const canSeeFullHistory = Boolean(session);
+  const scope = !session ? 'guest' : canSeeUsers ? 'supervisor' : 'staff';
+  const etag = `"v${syncVersion}-${scope}"`;
 
-  const [labelDbKeys, txDbKeys, handoverDbKeys] = await Promise.all([
-    getGroupReadDbKeys(c.env, 'label'),
-    getGroupReadDbKeys(c.env, 'transaksi'),
-    getGroupReadDbKeys(c.env, 'penyerahan'),
-  ]);
+  const ifNoneMatch = c.req.header('If-None-Match');
+  if (ifNoneMatch) {
+    const candidates = ifNoneMatch.split(',').map((s) => s.trim().replace(/^W\//, ''));
+    if (candidates.includes(etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': 'no-cache',
+        },
+      });
+    }
+  }
+
+  const groupDbKeys = await getAllGroupReadDbKeys(c.env);
+  const labelDbKeys = groupDbKeys.label;
+  const txDbKeys = groupDbKeys.transaksi;
+  const handoverDbKeys = groupDbKeys.penyerahan;
 
   const [
     plants,
@@ -199,7 +255,7 @@ app.get('/api/snapshot', async (c) => {
     departments,
     racks,
     materialsRaw,
-    stocks,
+    stocksRaw,
     users,
     bonanHeadersPerDb,
     bonanItemsPerDb,
@@ -219,15 +275,7 @@ app.get('/api/snapshot', async (c) => {
         'SELECT id, code, name, unit, aliases_json, category_id, plant_code, default_storloc_id, min_stock, max_stock, is_active FROM materials WHERE is_active = 1 ORDER BY code'
       )
       .all<MaterialRow>(),
-    db
-      .prepare(
-        `SELECT s.id, s.material_id, s.storloc_id, s.rack_id, s.plant_code, s.qty, s.updated_at
-         FROM stocks s
-         INNER JOIN materials m ON m.id = s.material_id AND m.is_active = 1
-         INNER JOIN racks r ON r.id = s.rack_id AND r.is_active = 1
-         INNER JOIN storlocs sl ON sl.id = s.storloc_id AND sl.is_active = 1`
-      )
-      .all<StockRecord>(),
+    db.prepare('SELECT id, material_id, storloc_id, rack_id, plant_code, qty, updated_at FROM stocks').all<StockRecord>(),
     canSeeUsers
       ? db.prepare('SELECT nik, name, role, email, page_permissions_json, is_active, created_at FROM users WHERE is_active = 1 ORDER BY nik').all<UserDbRow>()
       : Promise.resolve({ results: [] as UserDbRow[] }),
@@ -362,6 +410,16 @@ app.get('/api/snapshot', async (c) => {
     items: itemsByBonan.get(h.no_bonan) ?? [],
   }));
 
+  const activeMaterialIds = new Set(materials.map((m) => m.id));
+  const activeRackIds = new Set(racks.results.map((r) => r.id));
+  const activeStorlocIds = new Set(storlocs.results.map((sl) => sl.id));
+  const filteredStocks = stocksRaw.results.filter(
+    (s) => activeMaterialIds.has(s.material_id) && activeRackIds.has(s.rack_id) && activeStorlocIds.has(s.storloc_id)
+  );
+
+  c.header('ETag', etag);
+  c.header('Cache-Control', 'no-cache');
+
   return c.json({
     users: users.results.map(({ page_permissions_json, ...u }) => ({
       ...u,
@@ -373,7 +431,7 @@ app.get('/api/snapshot', async (c) => {
     departments: departments.results,
     racks: racks.results,
     materials,
-    stocks: stocks.results,
+    stocks: filteredStocks,
     bonans,
     transactions: mergedTransactions.slice(0, 200).map((t) => ({ ...t, sync_status: 'synced' as const })),
     labels: mergedLabels.slice(0, 150).map((l) => ({ ...l, sync_status: 'synced' as const })),
@@ -795,8 +853,8 @@ app.post('/api/transactions/in', async (c) => {
   for (let i = 0; i < body.items.length; i += 1) {
     const line = body.items[i];
     const qty = Number(line.qty);
-    if (!line.materialId || !line.rackId || !line.storlocId || !Number.isInteger(qty) || qty <= 0) {
-      return c.json({ error: `Baris #${i + 1}: Barang, Rak, StorLoc, dan Qty (> 0) wajib lengkap.` }, 400);
+    if (!line.materialId || !line.rackId || !line.storlocId || !(line.plantCode ?? '').trim() || !Number.isInteger(qty) || qty <= 0) {
+      return c.json({ error: `Baris #${i + 1}: Barang, Rak, StorLoc, Plant, dan Qty (> 0) wajib lengkap.` }, 400);
     }
 
     const mat = await db.prepare('SELECT id, code, name, unit, plant_code FROM materials WHERE id = ? AND is_active = 1').bind(line.materialId).first<MaterialRow>();
@@ -920,8 +978,8 @@ app.post('/api/transactions/bonan', async (c) => {
   const reason = (body.reason ?? '').trim();
   const departmentId = (body.departmentId ?? '').trim() || null;
 
-  if (!receiverName || !picName) {
-    return c.json({ error: 'Nama Penerima dan Penanggung Jawab wajib diisi.' }, 400);
+  if (!noMesin || !departmentId || !receiverName || !picName || !reason) {
+    return c.json({ error: 'No Mesin, Departement, Penerima, Penanggung Jawab, dan Alasan Pengambilan wajib diisi (hanya No SPK yang opsional).' }, 400);
   }
   if (!Array.isArray(body.items) || body.items.length === 0) {
     return c.json({ error: 'Minimal 1 material pada Bonan wajib diisi.' }, 400);
@@ -950,8 +1008,8 @@ app.post('/api/transactions/bonan', async (c) => {
   for (let i = 0; i < body.items.length; i += 1) {
     const line = body.items[i];
     const qty = Number(line.qty);
-    if (!line.materialId || !line.rackId || !line.storlocId || !Number.isInteger(qty) || qty <= 0) {
-      return c.json({ error: `Baris #${i + 1}: Rak asal, Barang, StorLoc, dan Qty (> 0) wajib diisi.` }, 400);
+    if (!line.materialId || !line.rackId || !line.storlocId || !(line.plantCode ?? '').trim() || !Number.isInteger(qty) || qty <= 0) {
+      return c.json({ error: `Baris #${i + 1}: Rak asal, Barang, StorLoc, Plant, dan Qty (> 0) wajib diisi.` }, 400);
     }
 
     const mat = await db.prepare('SELECT id, code, name, unit, plant_code FROM materials WHERE id = ? AND is_active = 1').bind(line.materialId).first<MaterialRow>();
@@ -1120,8 +1178,8 @@ app.post('/api/transactions/mutation', async (c) => {
 
   const qty = Number(body.qty);
   const reason = (body.reason ?? '').trim();
-  if (!body.materialId || !body.fromRackId || !body.fromStorlocId || !body.toRackId || !body.toStorlocId) {
-    return c.json({ error: 'Barang, rak asal, dan rak tujuan wajib dipilih.' }, 400);
+  if (!body.materialId || !body.fromRackId || !body.fromStorlocId || !body.toRackId || !body.toStorlocId || !(body.plantCode ?? '').trim()) {
+    return c.json({ error: 'Barang, StorLoc, Plant, rak asal, dan rak tujuan wajib dipilih.' }, 400);
   }
   if (body.fromRackId === body.toRackId && body.fromStorlocId === body.toStorlocId) {
     return c.json({ error: 'Rak asal dan rak tujuan mutasi tidak boleh sama.' }, 400);
@@ -1425,6 +1483,9 @@ app.post('/api/transactions/adjust', async (c) => {
     notes?: string;
     items?: TxBatchLineInput[];
   };
+  if (!(body.notes ?? '').trim()) {
+    return c.json({ error: 'Catatan wajib diisi untuk transaksi ADJUST.' }, 400);
+  }
   if (!Array.isArray(body.items) || body.items.length === 0) {
     return c.json({ error: 'Minimal 1 item material wajib diisi.' }, 400);
   }
@@ -1441,8 +1502,8 @@ app.post('/api/transactions/adjust', async (c) => {
   for (let i = 0; i < body.items.length; i += 1) {
     const line = body.items[i];
     const qty = Number(line.qty);
-    if (!line.materialId || !line.rackId || !line.storlocId || !Number.isInteger(qty) || qty < 0) {
-      return c.json({ error: `Baris #${i + 1}: Barang, Rak target, StorLoc, dan Qty (>= 0) wajib valid.` }, 400);
+    if (!line.materialId || !line.rackId || !line.storlocId || !(line.plantCode ?? '').trim() || !Number.isInteger(qty) || qty < 0) {
+      return c.json({ error: `Baris #${i + 1}: Barang, Rak target, StorLoc, Plant, dan Qty (>= 0) wajib valid.` }, 400);
     }
 
     const mat = await db.prepare('SELECT id, code, name, unit, plant_code FROM materials WHERE id = ? AND is_active = 1').bind(line.materialId).first<MaterialRow>();
@@ -1525,6 +1586,164 @@ app.post('/api/transactions/adjust', async (c) => {
   const queueRes = await completeQueueByIds(c.env, queueIds);
   await logSupervisorAudit(c.env, user, 'ADJUST_STOK', activeTxDbKey, 'stocks', 'batch', `Adjust ${body.items.length} baris stok`, false);
   return c.json({ ok: true, pendingQueue: queueRes.failed }, 201);
+});
+
+app.put('/api/stocks/:id', async (c) => {
+  const user = await getActiveSessionUser(c);
+  if (!user) return c.json({ error: 'Mode Guest tidak dapat mengedit kartu stok.' }, 401);
+  if (user.page_permissions.binloc !== 'full' && user.page_permissions.transactions !== 'full') {
+    return c.json({ error: 'Akun Anda tidak memiliki akses penuh untuk mengedit kartu stok.' }, 403);
+  }
+
+  const stockId = c.req.param('id');
+  const body = (await c.req.json().catch(() => ({}))) as {
+    rackId?: string;
+    storlocId?: string;
+    plantCode?: string;
+    qty?: number;
+    reason?: string;
+  };
+
+  const rackId = (body.rackId ?? '').trim();
+  const storlocId = (body.storlocId ?? '').trim();
+  const plantCode = (body.plantCode ?? '').trim().toUpperCase();
+  const qty = Number(body.qty);
+  const reason = (body.reason ?? '').trim();
+
+  if (!rackId || !storlocId || !plantCode) {
+    return c.json({ error: 'Rak, StorLoc, dan Plant wajib diisi.' }, 400);
+  }
+  if (!Number.isInteger(qty) || qty < 0) {
+    return c.json({ error: 'Qty harus berupa angka bulat minimal 0.' }, 400);
+  }
+  if (!reason) {
+    return c.json({ error: 'Alasan perubahan kartu stok wajib diisi.' }, 400);
+  }
+
+  const db = c.env.ALPA1;
+  const [existing, activeTxDbKey, lookups] = await Promise.all([
+    db
+      .prepare('SELECT id, material_id, storloc_id, rack_id, plant_code, qty FROM stocks WHERE id = ?')
+      .bind(stockId)
+      .first<StockRecord>(),
+    getActiveDbKey(c.env, 'transaksi'),
+    getLookupMaps(db),
+  ]);
+  if (!existing) return c.json({ error: 'Data kartu stok tidak ditemukan.' }, 404);
+
+  const mat = await db
+    .prepare('SELECT id, code, name, unit, plant_code FROM materials WHERE id = ? AND is_active = 1')
+    .bind(existing.material_id)
+    .first<MaterialRow>();
+  if (!mat) return c.json({ error: 'Barang tidak ditemukan.' }, 404);
+
+  const toRk = lookups.rackById.get(rackId);
+  const toSl = lookups.storlocById.get(storlocId);
+  if (!toRk) return c.json({ error: 'Rak tujuan tidak ditemukan atau tidak aktif.' }, 400);
+  if (!toSl) return c.json({ error: 'StorLoc tidak ditemukan atau tidak aktif.' }, 400);
+
+  const duplicate = await db
+    .prepare(
+      'SELECT id FROM stocks WHERE material_id = ? AND storloc_id = ? AND rack_id = ? AND UPPER(plant_code) = ? AND id != ?'
+    )
+    .bind(existing.material_id, storlocId, rackId, plantCode, stockId)
+    .first<{ id: string }>();
+  if (duplicate) {
+    return c.json(
+      {
+        error:
+          'Kombinasi Rak, StorLoc, dan Plant tersebut sudah ada di kartu stok barang ini. Silakan edit baris tersebut langsung atau gunakan Mutasi.',
+      },
+      409
+    );
+  }
+
+  const now = new Date().toISOString();
+  const txId = `tx-${crypto.randomUUID()}`;
+  const txCode = `editstk-${crypto.randomUUID()}`;
+  const fromRk = lookups.rackById.get(existing.rack_id);
+  const fromSl = lookups.storlocById.get(existing.storloc_id);
+
+  const locChanged =
+    existing.rack_id !== rackId ||
+    existing.storloc_id !== storlocId ||
+    (existing.plant_code || '').toUpperCase() !== plantCode;
+
+  const summaryParts: string[] = [];
+  if (locChanged) {
+    summaryParts.push(
+      `Lokasi ${fromRk?.code ?? existing.rack_id}/${fromSl?.code ?? existing.storloc_id}/${existing.plant_code} -> ${toRk.code}/${toSl.code}/${plantCode}`
+    );
+  }
+  if (existing.qty !== qty) {
+    summaryParts.push(`Qty ${existing.qty} -> ${qty}`);
+  }
+  const changeDesc = summaryParts.length > 0 ? summaryParts.join(', ') : `Qty tetap ${qty}`;
+
+  const alpa1Stmts: D1PreparedStatement[] = [
+    db
+      .prepare('UPDATE stocks SET rack_id = ?, storloc_id = ?, plant_code = ?, qty = ?, updated_at = ? WHERE id = ?')
+      .bind(rackId, storlocId, plantCode, qty, now, stockId),
+  ];
+
+  const qTx = buildQueueInsertStmt(db, {
+    txCode,
+    targetGroup: 'transaksi',
+    targetDb: activeTxDbKey,
+    eventType: 'STOCK_TX',
+    now,
+    payload: {
+      id: txId,
+      client_tx_id: txCode,
+      tx_type: 'ADJUST',
+      material_id: existing.material_id,
+      material_code: mat.code,
+      material_name: mat.name,
+      material_unit: mat.unit,
+      from_storloc_id: existing.storloc_id,
+      from_storloc_code: fromSl?.code ?? '',
+      from_storloc_name: fromSl?.name ?? '',
+      from_rack_id: existing.rack_id,
+      from_rack_code: fromRk?.code ?? '',
+      to_storloc_id: storlocId,
+      to_storloc_code: toSl.code,
+      to_storloc_name: toSl.name,
+      to_rack_id: rackId,
+      to_rack_code: toRk.code,
+      plant_code: plantCode,
+      qty,
+      stock_before: existing.qty,
+      stock_after: qty,
+      reason: `[Edit Kartu Stok] ${reason}`,
+      operator_nik: user.nik,
+      operator_name: user.name,
+      supervisor_verified: isSupervisorRole(user.role) ? 1 : 0,
+      created_at: now,
+    },
+  });
+
+  const qAud = buildQueueInsertStmt(db, {
+    txCode: `aud-${txCode}`,
+    targetGroup: 'transaksi',
+    targetDb: activeTxDbKey,
+    eventType: 'AUDIT_LOG',
+    now,
+    payload: {
+      id: `aud-${crypto.randomUUID()}`,
+      actor_nik: user.nik,
+      actor_name: user.name,
+      action: 'EDIT_KARTU_STOK',
+      entity: 'stocks',
+      entity_id: stockId,
+      summary: `Edit Kartu Stok ${mat.code}: ${changeDesc} (${reason})`,
+      created_at: now,
+    },
+  });
+
+  alpa1Stmts.push(qTx.stmt, qAud.stmt);
+  await db.batch(alpa1Stmts);
+  const queueRes = await completeQueueByIds(c.env, [qTx.id, qAud.id]);
+  return c.json({ ok: true, pendingQueue: queueRes.failed });
 });
 
 app.post('/api/transactions/:id/undo', async (c) => {

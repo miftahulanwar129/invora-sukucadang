@@ -147,6 +147,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
         type: feedback.ok ? 'success' : 'error',
         title: feedback.ok ? 'Label & QR' : 'Perhatian Label',
         message: feedback.msg,
+        prominent: !feedback.msg.includes('daftar cetak'),
       });
     }
   }, [feedback, notify]);

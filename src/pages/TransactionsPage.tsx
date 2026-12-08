@@ -21,7 +21,7 @@ import { useInvora, type ScanResult } from '../lib/store';
 import type { TxType } from '../types/invora';
 
 interface TransactionsPageProps {
-  initialType?: Exclude<TxType, 'UNDO'>;
+  initialType?: Exclude<TxType, 'UNDO'> | 'OPNAME';
   initialMaterialId?: string;
 }
 
@@ -74,6 +74,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [tab, setTab] = useState<Exclude<TxType, 'UNDO'> | 'OPNAME' | 'HISTORY'>(initialType);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [historySort, setHistorySort] = useState<'newest' | 'oldest' | 'qty-desc' | 'qty-asc' | 'code-asc'>('newest');
+  const [historyTypeFilter, setHistoryTypeFilter] = useState<string>('ALL');
 
   // State Stock Opname / Cycle Count (Admin & Pengawas)
   const [opnameRackId, setOpnameRackId] = useState('');
@@ -86,6 +88,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         type: feedback.ok ? 'success' : 'error',
         title: feedback.ok ? 'Transaksi' : 'Transaksi Gagal',
         message: feedback.msg,
+        prominent: true,
       });
     }
   }, [feedback, notify]);
@@ -270,10 +273,51 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       .reduce((sum, s) => sum + s.qty, 0);
   };
 
-  const sortedTransactions = useMemo(
-    () => [...transactions].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
-    [transactions]
-  );
+  const sortedTransactions = useMemo(() => {
+    const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    const filtered = historyTypeFilter === 'ALL' ? transactions : transactions.filter((t) => t.tx_type === historyTypeFilter);
+    return [...filtered].sort((a, b) => {
+      if (historySort === 'oldest') return Date.parse(a.created_at) - Date.parse(b.created_at);
+      if (historySort === 'qty-desc') return b.qty - a.qty;
+      if (historySort === 'qty-asc') return a.qty - b.qty;
+      if (historySort === 'code-asc') {
+        const codeA = materialsById.get(a.material_id)?.code ?? a.material_id;
+        const codeB = materialsById.get(b.material_id)?.code ?? b.material_id;
+        return collator.compare(codeA, codeB);
+      }
+      return Date.parse(b.created_at) - Date.parse(a.created_at);
+    });
+  }, [historySort, historyTypeFilter, materialsById, transactions]);
+
+  const recentOutMachines = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const tx of sortedTransactions) {
+      if (tx.tx_type !== 'OUT' || !tx.no_mesin) continue;
+      const val = tx.no_mesin.trim();
+      if (!val || seen.has(val)) continue;
+      seen.add(val);
+      list.push(val);
+      if (list.length >= 4) break;
+    }
+    return list;
+  }, [sortedTransactions]);
+
+  const recentOutDepts = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { id: string; name: string }[] = [];
+    for (const tx of sortedTransactions) {
+      if (tx.tx_type !== 'OUT' || !tx.department_name) continue;
+      const depName = tx.department_name.trim();
+      if (!depName || seen.has(depName)) continue;
+      const match = departments.find((d) => d.name.toLowerCase() === depName.toLowerCase());
+      if (!match) continue;
+      seen.add(depName);
+      list.push({ id: match.id, name: match.name });
+      if (list.length >= 4) break;
+    }
+    return list;
+  }, [departments, sortedTransactions]);
 
   if (pageAccess.transactions === 'none' || !currentUser) {
     return (
@@ -419,6 +463,32 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     setFeedback({ ok: true, msg: `Form diisi otomatis dari Label QR (${lbl.material_code}).` });
   };
 
+  const validateLines = (lines: LineDraft[], mode: 'in' | 'bonan' | 'adjust'): string | null => {
+    if (lines.length === 0) return 'Minimal 1 baris material wajib diisi.';
+    const rackLabel = mode === 'bonan' ? 'Rak Asal' : mode === 'adjust' ? 'Target Rak' : 'Rak Tujuan';
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      const missing: string[] = [];
+      if (!line.materialId.trim()) missing.push('Kode Barang');
+      if (!line.rackId.trim()) missing.push(rackLabel);
+      if (!line.storlocId.trim()) missing.push('StorLoc');
+      if (!line.plantCode.trim()) missing.push('Plant');
+      if (line.qty.trim() === '') missing.push('Qty');
+      if (missing.length > 0) {
+        return `Baris Material #${i + 1}: ${missing.join(', ')} wajib diisi.`;
+      }
+      const qty = Number(line.qty);
+      if (mode === 'adjust') {
+        if (!Number.isInteger(qty) || qty < 0) {
+          return `Baris Material #${i + 1}: Qty Baru harus berupa angka bulat minimal 0.`;
+        }
+      } else if (!Number.isInteger(qty) || qty <= 0) {
+        return `Baris Material #${i + 1}: Qty harus berupa angka bulat lebih dari 0.`;
+      }
+    }
+    return null;
+  };
+
   const renderMultiItemRows = (
     mode: 'in' | 'bonan' | 'adjust',
     lines: LineDraft[],
@@ -462,14 +532,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               {mode === 'bonan' ? (
                 <>
                   <ClaySearchSelect
-                    label="Pilih Rak Asal"
+                    label="Pilih Rak Asal (Wajib)"
                     placeholder="Cari & pilih Rak Asal..."
                     value={line.rackId}
                     options={rackOptions}
                     onChange={(v) => applyRackSelection(setLines, line.id, v)}
                   />
                   <ClaySearchSelect
-                    label="Kode Barang"
+                    label="Kode Barang (Wajib)"
                     placeholder="Cari kode / nama / alias..."
                     value={line.materialId}
                     options={materialOptions}
@@ -479,14 +549,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               ) : (
                 <>
                   <ClaySearchSelect
-                    label="Kode Barang"
+                    label="Kode Barang (Wajib)"
                     placeholder="Cari kode / nama / alias..."
                     value={line.materialId}
                     options={materialOptions}
                     onChange={(v) => applyMaterialSelection(setLines, line.id, v)}
                   />
                   <ClaySearchSelect
-                    label={mode === 'adjust' ? 'Pilih Target Rak' : 'Pilih Rak Tujuan'}
+                    label={mode === 'adjust' ? 'Pilih Target Rak (Wajib)' : 'Pilih Rak Tujuan (Wajib)'}
                     placeholder="Cari & pilih Rak..."
                     value={line.rackId}
                     options={rackOptions}
@@ -496,7 +566,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               )}
 
               <ClaySearchSelect
-                label="StorLoc"
+                label="StorLoc (Wajib)"
                 placeholder="Cari & pilih StorLoc..."
                 value={line.storlocId}
                 options={storlocOptions}
@@ -505,7 +575,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 }
               />
               <ClaySearchSelect
-                label="Plant"
+                label="Plant (Wajib)"
                 placeholder="Cari & pilih Plant..."
                 value={line.plantCode}
                 options={plantOptions}
@@ -531,8 +601,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 </p>
               </div>
               <ClayInput
-                label={mode === 'bonan' ? 'Jumlah Qty Keluar' : mode === 'adjust' ? 'Qty Baru (Adjust)' : 'Qty'}
+                label={mode === 'bonan' ? 'Jumlah Qty Keluar (Wajib)' : mode === 'adjust' ? 'Qty Baru (Adjust) (Wajib)' : 'Qty (Wajib)'}
                 type="number"
+                required
                 min={mode === 'adjust' ? 0 : 1}
                 value={line.qty}
                 onChange={(e) =>
@@ -618,10 +689,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       {tab === 'IN' && (
         <ClayCard className="space-y-4">
           <form
+            noValidate
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
               setFeedback(null);
+              const lineErr = validateLines(inLines, 'in');
+              if (lineErr) {
+                setFeedback({ ok: false, msg: lineErr });
+                return;
+              }
               const ok = await confirmAction({
                 title: 'Konfirmasi Goods Receipt (IN)',
                 message: `Simpan transaksi penambahan stok untuk ${inLines.length} baris material?`,
@@ -661,10 +738,26 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       {tab === 'OUT' && (
         <ClayCard className="space-y-4">
           <form
+            noValidate
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
               setFeedback(null);
+              const missingBonan: string[] = [];
+              if (!bonanNoMesin.trim()) missingBonan.push('No Mesin');
+              if (!bonanDeptId.trim()) missingBonan.push('Departement');
+              if (!bonanReceiver.trim()) missingBonan.push('Penerima');
+              if (!bonanPic.trim()) missingBonan.push('Penanggung Jawab');
+              if (!bonanReason.trim()) missingBonan.push('Alasan Pengambilan');
+              if (missingBonan.length > 0) {
+                setFeedback({ ok: false, msg: `${missingBonan.join(', ')} wajib diisi (hanya No SPK yang opsional).` });
+                return;
+              }
+              const lineErr = validateLines(bonanLines, 'bonan');
+              if (lineErr) {
+                setFeedback({ ok: false, msg: lineErr });
+                return;
+              }
               const ok = await confirmAction({
                 title: 'Konfirmasi Transaksi Bonan (OUT)',
                 message: `Simpan Bonan keluar untuk ${bonanLines.length} baris material (Penerima: ${bonanReceiver || '-'})?`,
@@ -710,12 +803,32 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">No Bonan (Otomatis ddmmyynobon)</p>
                 <p className="font-mono text-lg font-extrabold text-[#0B5E3B]">{bonanNo || 'Memuat...'}</p>
               </div>
-              <ClayInput
-                label="No Mesin (Opsional)"
-                placeholder="Contoh: M-MIX-02"
-                value={bonanNoMesin}
-                onChange={(e) => setBonanNoMesin(e.target.value)}
-              />
+              <div className="space-y-1.5">
+                <ClayInput
+                  label="No Mesin (Wajib)"
+                  required
+                  placeholder="Contoh: M-MIX-02"
+                  value={bonanNoMesin}
+                  onChange={(e) => setBonanNoMesin(e.target.value)}
+                />
+                {recentOutMachines.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Terakhir:</span>
+                    {recentOutMachines.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setBonanNoMesin(m)}
+                        className={`min-h-[36px] rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                          bonanNoMesin === m ? 'bg-[#0B5E3B] text-white' : 'bg-[#E8F6F0] text-[#0B5E3B] hover:bg-[#D4EFE4]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
@@ -725,13 +838,32 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 value={bonanSpk}
                 onChange={(e) => setBonanSpk(e.target.value)}
               />
-              <ClaySearchSelect
-                label="Departement (Opsional)"
-                placeholder="Cari & pilih Departement..."
-                value={bonanDeptId}
-                options={departmentOptions}
-                onChange={setBonanDeptId}
-              />
+              <div className="space-y-1.5">
+                <ClaySearchSelect
+                  label="Departement (Wajib)"
+                  placeholder="Cari & pilih Departement..."
+                  value={bonanDeptId}
+                  options={departmentOptions}
+                  onChange={setBonanDeptId}
+                />
+                {recentOutDepts.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Terakhir:</span>
+                    {recentOutDepts.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setBonanDeptId(d.id)}
+                        className={`min-h-[36px] rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                          bonanDeptId === d.id ? 'bg-[#0B5E3B] text-white' : 'bg-[#E8F6F0] text-[#0B5E3B] hover:bg-[#D4EFE4]'
+                        }`}
+                      >
+                        {d.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             {renderMultiItemRows('bonan', bonanLines, setBonanLines)}
@@ -739,12 +871,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <div className="grid gap-3 md:grid-cols-2">
               <ClayInput
                 label="Penerima (Wajib)"
+                required
                 placeholder="Nama penerima sparepart..."
                 value={bonanReceiver}
                 onChange={(e) => setBonanReceiver(e.target.value)}
               />
               <ClayInput
                 label="Penanggung Jawab (Wajib)"
+                required
                 placeholder="Nama penanggung jawab / leader..."
                 value={bonanPic}
                 onChange={(e) => setBonanPic(e.target.value)}
@@ -752,7 +886,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             </div>
 
             <ClayTextarea
-              label="Alasan Pengambilan (Opsional)"
+              label="Alasan Pengambilan (Wajib)"
+              required
               placeholder="Keperluan line / mesin..."
               value={bonanReason}
               onChange={(e) => setBonanReason(e.target.value)}
@@ -777,10 +912,33 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </div>
 
           <form
+            noValidate
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
               setFeedback(null);
+              const missingMut: string[] = [];
+              if (!mutMatId.trim()) missingMut.push('Kode Barang');
+              if (!mutStorlocId.trim()) missingMut.push('StorLoc');
+              if (!mutPlantCode.trim()) missingMut.push('Plant');
+              if (!mutFromRackId.trim()) missingMut.push('Rak Asal');
+              if (!mutToRackId.trim()) missingMut.push('Rak Tujuan');
+              if (!mutQty.trim()) missingMut.push('Jumlah Qty Mutasi');
+              if (!mutReason.trim()) missingMut.push('Alasan Mutasi');
+              if (missingMut.length > 0) {
+                setFeedback({ ok: false, msg: `${missingMut.join(', ')} wajib diisi.` });
+                return;
+              }
+              const parsedMutQty = Number(mutQty);
+              if (!Number.isInteger(parsedMutQty) || parsedMutQty <= 0) {
+                setFeedback({ ok: false, msg: 'Jumlah Qty Mutasi harus berupa angka bulat lebih dari 0.' });
+                return;
+              }
+              const targetStorlocId = racksById.get(mutToRackId)?.storloc_id ?? mutStorlocId;
+              if (mutFromRackId === mutToRackId && mutStorlocId === targetStorlocId) {
+                setFeedback({ ok: false, msg: 'Rak asal dan rak tujuan mutasi tidak boleh sama.' });
+                return;
+              }
               const ok = await confirmAction({
                 title: 'Konfirmasi Mutasi Stok',
                 message: `Pindahkan ${mutQty} unit barang dari rak asal ke rak tujuan?`,
@@ -810,7 +968,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           >
             <div className="grid gap-3 md:grid-cols-2">
               <ClaySearchSelect
-                label="Kode Barang"
+                label="Kode Barang (Wajib)"
                 value={mutMatId}
                 options={materialOptions}
                 onChange={(v) => {
@@ -822,11 +980,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   }
                 }}
               />
-              <ClaySearchSelect label="StorLoc" value={mutStorlocId} options={storlocOptions} onChange={setMutStorlocId} />
-              <ClaySearchSelect label="Plant" value={mutPlantCode} options={plantOptions} onChange={setMutPlantCode} />
+              <ClaySearchSelect label="StorLoc (Wajib)" value={mutStorlocId} options={storlocOptions} onChange={setMutStorlocId} />
+              <ClaySearchSelect label="Plant (Wajib)" value={mutPlantCode} options={plantOptions} onChange={setMutPlantCode} />
               <div>
                 <ClaySearchSelect
-                  label="Rak Asal"
+                  label="Rak Asal (Wajib)"
                   value={mutFromRackId}
                   options={rackOptions}
                   onChange={(v) => {
@@ -848,7 +1006,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             {/* Rak Tujuan + Tombol Scan Rak Tujuan di sebelah kanan form */}
             <div className="space-y-1.5">
               <label className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">
-                Rak Tujuan
+                Rak Tujuan (Wajib)
               </label>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
                 <div className="flex-1">
@@ -871,9 +1029,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
-              <ClayInput label="Jumlah Qty Mutasi" type="number" min={1} value={mutQty} onChange={(e) => setMutQty(e.target.value)} />
+              <ClayInput label="Jumlah Qty Mutasi (Wajib)" required type="number" min={1} value={mutQty} onChange={(e) => setMutQty(e.target.value)} />
               <ClayInput
                 label="Alasan Mutasi (Wajib)"
+                required
                 placeholder="Contoh: Penataan ulang rak fast-moving"
                 value={mutReason}
                 onChange={(e) => setMutReason(e.target.value)}
@@ -1102,10 +1261,20 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       {tab === 'ADJUST' && permissions.canAdjust && (
         <ClayCard className="space-y-4">
           <form
+            noValidate
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
               setFeedback(null);
+              const lineErr = validateLines(adjLines, 'adjust');
+              if (lineErr) {
+                setFeedback({ ok: false, msg: lineErr });
+                return;
+              }
+              if (!adjNotes.trim()) {
+                setFeedback({ ok: false, msg: 'Catatan wajib diisi untuk transaksi ADJUST.' });
+                return;
+              }
               const ok = await confirmAction({
                 title: 'Konfirmasi ADJUST Stok',
                 message: `Apakah Anda yakin ingin menyesuaikan saldo stok untuk ${adjLines.length} baris material?`,
@@ -1135,7 +1304,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           >
             {renderMultiItemRows('adjust', adjLines, setAdjLines)}
             <ClayTextarea
-              label="Catatan (Opsional)"
+              label="Catatan (Wajib)"
+              required
               placeholder="Catatan hasil opname / penyesuaian..."
               value={adjNotes}
               onChange={(e) => setAdjNotes(e.target.value)}
@@ -1151,9 +1321,39 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       {/* 6. RIWAYAT */}
       {tab === 'HISTORY' && (
         <ClayCard className="space-y-3">
-          <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
-            Audit Riwayat Transaksi ({sortedTransactions.length})
-          </h2>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+              Audit Riwayat Transaksi ({sortedTransactions.length})
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter jenis transaksi"
+                value={historyTypeFilter}
+                onChange={(e) => setHistoryTypeFilter(e.target.value)}
+                className="clay-input min-h-[44px] w-full sm:w-40 px-3 py-1.5 text-xs font-bold"
+              >
+                <option value="ALL">Semua Jenis</option>
+                <option value="IN">IN (Goods Receipt)</option>
+                <option value="OUT">OUT (Bonan)</option>
+                <option value="MUTATION">MUTATION</option>
+                <option value="RETURN">RETURN</option>
+                <option value="ADJUST">ADJUST</option>
+                <option value="UNDO">UNDO</option>
+              </select>
+              <select
+                aria-label="Urutkan riwayat transaksi"
+                value={historySort}
+                onChange={(e) => setHistorySort(e.target.value as typeof historySort)}
+                className="clay-input min-h-[44px] w-full sm:w-52 px-3 py-1.5 text-xs font-bold"
+              >
+                <option value="newest">Urut: Waktu Terbaru</option>
+                <option value="oldest">Urut: Waktu Terlama</option>
+                <option value="qty-desc">Urut: Qty Terbesar</option>
+                <option value="qty-asc">Urut: Qty Terkecil</option>
+                <option value="code-asc">Urut: Kode Barang (A-Z)</option>
+              </select>
+            </div>
+          </div>
           <div className="grid gap-2.5 md:grid-cols-2">
             {sortedTransactions.map((tx) => {
               const mat = materialsById.get(tx.material_id);

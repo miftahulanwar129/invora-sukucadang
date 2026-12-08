@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
+const naturalCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+
 export interface SearchSelectOption {
   value: string;
   label: string;
@@ -18,6 +20,7 @@ interface ClaySearchSelectProps {
   onChange: (value: string) => void;
   disabled?: boolean;
   emptyText?: string;
+  autoSort?: boolean;
 }
 
 export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
@@ -29,6 +32,7 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
   onChange,
   disabled = false,
   emptyText = 'Tidak ada data yang cocok.',
+  autoSort = true,
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -37,19 +41,37 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  const selected = useMemo(() => options.find((o) => o.value === value) ?? null, [options, value]);
+  const sortedOptions = useMemo(() => {
+    if (!autoSort) return options;
+    return [...options].sort((a, b) => naturalCollator.compare(a.label, b.label));
+  }, [autoSort, options]);
+
+  const selected = useMemo(() => sortedOptions.find((o) => o.value === value) ?? null, [sortedOptions, value]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
+    if (!q) return sortedOptions;
+    const matches = sortedOptions.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
         (o.sublabel && o.sublabel.toLowerCase().includes(q)) ||
         (o.badge && o.badge.toLowerCase().includes(q)) ||
         (o.keywords && o.keywords.toLowerCase().includes(q))
     );
-  }, [options, query]);
+    if (!autoSort) return matches;
+    const getRank = (o: SearchSelectOption): number => {
+      const lbl = o.label.toLowerCase();
+      if (lbl === q) return 0;
+      if (lbl.startsWith(q)) return 1;
+      if (lbl.includes(q)) return 2;
+      return 3;
+    };
+    return [...matches].sort((a, b) => {
+      const rankDiff = getRank(a) - getRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return naturalCollator.compare(a.label, b.label);
+    });
+  }, [autoSort, query, sortedOptions]);
 
   useEffect(() => {
     if (open) {

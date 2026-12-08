@@ -62,6 +62,7 @@ export const ProfilePage: React.FC = () => {
         type: 'success',
         title: 'Email Pemulihan Tersimpan',
         message: res.email ? `Email pemulihan diset ke ${res.email}.` : 'Email pemulihan dikosongkan.',
+        prominent: true,
       });
     } finally {
       setSavingEmail(false);
@@ -94,7 +95,7 @@ export const ProfilePage: React.FC = () => {
     setOldPassword('');
     setNewPassword('');
     setConfirmPassword('');
-    notify({ type: 'success', title: 'Kata Sandi Diperbarui', message: 'Kata sandi Anda berhasil diperbarui.' });
+    notify({ type: 'success', title: 'Kata Sandi Diperbarui', message: 'Kata sandi Anda berhasil diperbarui.', prominent: true });
   };
 
   const isSupervisor = currentUser.role === 'admin' || currentUser.role === 'pengawas';
@@ -135,7 +136,7 @@ export const ProfilePage: React.FC = () => {
       setPinPassword('');
       setNewPin('');
       setConfirmPin('');
-      notify({ type: 'success', title: 'PIN Supervisor Tersimpan', message: 'PIN pribadi Anda siap dipakai untuk rotasi & reset D1.' });
+      notify({ type: 'success', title: 'PIN Supervisor Tersimpan', message: 'PIN pribadi Anda siap dipakai untuk rotasi & reset D1.', prominent: true });
     } finally {
       setSavingPin(false);
     }

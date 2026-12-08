@@ -1,10 +1,12 @@
-import React, { useEffect } from 'react';
-import { ArrowLeftRight, Heart, MapPin, Minus, Package, Plus, Tag, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeftRight, Heart, MapPin, Minus, Package, Pencil, Plus, Save, Tag, X } from 'lucide-react';
 import { useInvora } from '../lib/store';
-import type { Material, TxType } from '../types/invora';
+import type { Material, StockRecord, TxType } from '../types/invora';
 import { ClayButton } from './clay/ClayButton';
 import { ClayCard } from './clay/ClayCard';
 import { StatusBadge } from './clay/ClayChip';
+import { ClayInput } from './clay/ClayInput';
+import { ClaySearchSelect, type SearchSelectOption } from './clay/ClaySearchSelect';
 import { QrImage } from './QrImage';
 
 interface MaterialDetailModalProps {
@@ -23,16 +25,64 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   onSelectRack,
 }) => {
   const {
+    currentUser,
     permissions,
     pageAccess,
     categories,
+    racks,
+    storlocs,
+    plants,
     favoriteIds,
     toggleFavorite,
     getMaterialTotalStock,
     getMaterialStockHealth,
     getMaterialStockRows,
     getMaterialJalurStocks,
+    editStockCard,
+    confirmAction,
+    notify,
   } = useInvora();
+
+  const [editingStockId, setEditingStockId] = useState<string | null>(null);
+  const [editRackId, setEditRackId] = useState('');
+  const [editStorlocId, setEditStorlocId] = useState('');
+  const [editPlantCode, setEditPlantCode] = useState('');
+  const [editQty, setEditQty] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const rackOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      racks.map((r) => ({
+        value: r.id,
+        label: r.code,
+        sublabel: `${r.rack_name} (${r.level})`,
+      })),
+    [racks]
+  );
+
+  const storlocOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      storlocs.map((s) => ({
+        value: s.id,
+        label: `${s.code} - ${s.name}`,
+      })),
+    [storlocs]
+  );
+
+  const plantOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      plants.map((p) => ({
+        value: p.code,
+        label: `${p.code} - ${p.name}`,
+      })),
+    [plants]
+  );
+
+  useEffect(() => {
+    setEditingStockId(null);
+    setEditReason('');
+  }, [material?.id]);
 
   useEffect(() => {
     if (!material) return;
@@ -44,6 +94,85 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   }, [material, onClose]);
 
   if (!material) return null;
+
+  const canEditStock = Boolean(currentUser) && (pageAccess.binloc === 'full' || pageAccess.transactions === 'full');
+
+  const startEditStock = (stock: StockRecord) => {
+    setEditingStockId(stock.id);
+    setEditRackId(stock.rack_id);
+    setEditStorlocId(stock.storloc_id);
+    setEditPlantCode(stock.plant_code);
+    setEditQty(String(stock.qty));
+    setEditReason('');
+  };
+
+  const handleSaveStockEdit = async (origStock: StockRecord) => {
+    const missing: string[] = [];
+    if (!editRackId.trim()) missing.push('Rak');
+    if (!editStorlocId.trim()) missing.push('StorLoc');
+    if (!editPlantCode.trim()) missing.push('Plant');
+    if (editQty.trim() === '') missing.push('Qty');
+    if (!editReason.trim()) missing.push('Alasan Perubahan');
+    if (missing.length > 0) {
+      notify({
+        type: 'error',
+        title: 'Edit Kartu Stok',
+        message: `${missing.join(', ')} wajib diisi.`,
+        prominent: true,
+      });
+      return;
+    }
+
+    const parsedQty = Number(editQty);
+    if (!Number.isInteger(parsedQty) || parsedQty < 0) {
+      notify({
+        type: 'error',
+        title: 'Edit Kartu Stok',
+        message: 'Qty harus berupa angka bulat minimal 0.',
+        prominent: true,
+      });
+      return;
+    }
+
+    const targetRack = racks.find((r) => r.id === editRackId);
+    const targetSl = storlocs.find((s) => s.id === editStorlocId);
+    const ok = await confirmAction({
+      title: 'Konfirmasi Edit Kartu Stok',
+      message: `Simpan perubahan kartu stok ${material.code} ke Rak ${targetRack?.code ?? '-'} (${targetSl?.code ?? '-'} • ${editPlantCode}) dengan Qty ${origStock.qty} → ${parsedQty} ${material.unit}?`,
+      confirmLabel: 'Ya, Simpan',
+      danger: false,
+    });
+    if (!ok) return;
+
+    setSavingEdit(true);
+    const res = await editStockCard(origStock.id, {
+      rackId: editRackId,
+      storlocId: editStorlocId,
+      plantCode: editPlantCode,
+      qty: parsedQty,
+      reason: editReason.trim(),
+    });
+    setSavingEdit(false);
+
+    if (!res.ok) {
+      notify({
+        type: 'error',
+        title: 'Edit Kartu Stok Gagal',
+        message: res.error || 'Gagal menyimpan perubahan kartu stok.',
+        prominent: true,
+      });
+      return;
+    }
+
+    setEditingStockId(null);
+    setEditReason('');
+    notify({
+      type: 'success',
+      title: 'Kartu Stok Diperbarui',
+      message: `Kartu stok ${material.code} (${targetRack?.code ?? '-'}) berhasil diperbarui menjadi ${parsedQty} ${material.unit}.`,
+      prominent: true,
+    });
+  };
 
   const total = getMaterialTotalStock(material.id);
   const status = getMaterialStockHealth(material.id);
@@ -182,38 +311,127 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
             </ClayCard>
           ) : (
             <div className="space-y-2">
-              {rows.map(({ stock, rack, storloc }) => (
-                <button
-                  key={stock.id}
-                  type="button"
-                  onClick={() => rack && onSelectRack(rack.id)}
-                  className="clay-card flex w-full items-center justify-between p-3 text-left transition-transform active:scale-99"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-xl bg-[#0B5E3B] px-2.5 py-0.5 font-mono text-xs font-extrabold text-white">
-                        {rack?.code ?? '-'}
-                      </span>
-                      <span className="text-xs font-bold text-[#0B5E3B]">
-                        {rack?.rack_name ?? 'Rak'} • {rack?.level ?? '-'}
-                      </span>
+              {rows.map(({ stock, rack, storloc }) => {
+                const isEditing = editingStockId === stock.id;
+                return (
+                  <div key={stock.id} className="clay-card p-3 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => rack && onSelectRack(rack.id)}
+                        className="min-w-0 flex-1 text-left transition-transform active:scale-99"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-xl bg-[#0B5E3B] px-2.5 py-0.5 font-mono text-xs font-extrabold text-white">
+                            {rack?.code ?? '-'}
+                          </span>
+                          <span className="truncate text-xs font-bold text-[#0B5E3B]">
+                            {rack?.rack_name ?? 'Rak'} • {rack?.level ?? '-'}
+                          </span>
+                        </div>
+                        <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#4C6B5D]">
+                          {storloc?.color && (
+                            <span
+                              className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                              style={{ backgroundColor: storloc.color }}
+                            />
+                          )}
+                          <span className="truncate">
+                            {storloc?.code ?? '-'} - {storloc?.name ?? '-'} ({stock.plant_code})
+                          </span>
+                        </p>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        <div className="text-right">
+                          <p className="text-lg font-extrabold leading-tight text-[#0B5E3B]">{stock.qty}</p>
+                          <p className="text-[10px] font-bold text-[#4C6B5D]">{material.unit}</p>
+                        </div>
+                        {canEditStock && (
+                          <button
+                            type="button"
+                            onClick={() => (isEditing ? setEditingStockId(null) : startEditStock(stock))}
+                            aria-label={`Edit kartu stok rak ${rack?.code ?? '-'}`}
+                            className={`flex min-h-[38px] items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
+                              isEditing
+                                ? 'bg-[#0B5E3B] text-white'
+                                : 'bg-[#E8F6F0] text-[#0B5E3B] hover:bg-[#D4EFE4]'
+                            }`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#4C6B5D]">
-                      {storloc?.color && (
-                        <span
-                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
-                          style={{ backgroundColor: storloc.color }}
+
+                    {isEditing && (
+                      <div className="space-y-3 rounded-2xl border border-[#A7D7C5] bg-[#F5FBF8] p-3">
+                        <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                          Edit Kartu Stok ({rack?.code ?? '-'})
+                        </p>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <ClaySearchSelect
+                            label="Rak (Wajib)"
+                            placeholder="Pilih Rak..."
+                            value={editRackId}
+                            options={rackOptions}
+                            onChange={setEditRackId}
+                          />
+                          <ClaySearchSelect
+                            label="StorLoc (Wajib)"
+                            placeholder="Pilih StorLoc..."
+                            value={editStorlocId}
+                            options={storlocOptions}
+                            onChange={setEditStorlocId}
+                          />
+                          <ClaySearchSelect
+                            label="Plant (Wajib)"
+                            placeholder="Pilih Plant..."
+                            value={editPlantCode}
+                            options={plantOptions}
+                            onChange={setEditPlantCode}
+                          />
+                          <ClayInput
+                            label={`Qty Stok (${material.unit}) (Wajib)`}
+                            type="number"
+                            min={0}
+                            required
+                            value={editQty}
+                            onChange={(e) => setEditQty(e.target.value)}
+                          />
+                        </div>
+                        <ClayInput
+                          label="Alasan Perubahan (Wajib)"
+                          placeholder="Contoh: Koreksi hitung fisik / pindah lokasi rak..."
+                          required
+                          value={editReason}
+                          onChange={(e) => setEditReason(e.target.value)}
                         />
-                      )}
-                      {storloc?.code ?? '-'} - {storloc?.name ?? '-'} ({stock.plant_code})
-                    </p>
+                        <div className="flex items-center justify-end gap-2">
+                          <ClayButton
+                            variant="white"
+                            disabled={savingEdit}
+                            onClick={() => setEditingStockId(null)}
+                            className="min-h-[40px] px-3 text-xs"
+                          >
+                            Batal
+                          </ClayButton>
+                          <ClayButton
+                            variant="primary"
+                            disabled={savingEdit}
+                            onClick={() => void handleSaveStockEdit(stock)}
+                            className="min-h-[40px] px-3.5 text-xs"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            {savingEdit ? 'Menyimpan...' : 'Simpan Kartu Stok'}
+                          </ClayButton>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="text-right">
-                    <p className="text-lg font-extrabold text-[#0B5E3B]">{stock.qty}</p>
-                    <p className="text-[10px] font-bold text-[#4C6B5D]">{material.unit}</p>
-                  </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

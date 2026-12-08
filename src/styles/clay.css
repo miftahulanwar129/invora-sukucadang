@@ -374,6 +374,19 @@ html.dark :is(a, button, input, select, textarea, summary, [tabindex]):focus-vis
   animation: gooeyStemRetract 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes toastShrink {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0%;
+  }
+}
+
+.toast-progress-bar {
+  animation: toastShrink linear forwards;
+}
+
 /* Mode ponsel (<640px): jaga target sentuh minimal 44px sambil tetap ringkas */
 @media (max-width: 639px) {
   html {

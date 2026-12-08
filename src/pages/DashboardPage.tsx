@@ -5,6 +5,8 @@ import {
   BarChart3,
   Bell,
   Briefcase,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   ClipboardList,
   Cloud,
@@ -14,9 +16,12 @@ import {
   Lock,
   Moon,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Search,
+  ShieldAlert,
   Sun,
   Tag,
   UserCircle2,
@@ -26,12 +31,17 @@ import { ClayButton } from '../components/clay/ClayButton';
 import { ClayCard } from '../components/clay/ClayCard';
 import { StatusBadge } from '../components/clay/ClayChip';
 import { ClaySelect } from '../components/clay/ClayInput';
+import { searchMaterialsFuzzy } from '../lib/fuzzySearch';
 import { useInvora } from '../lib/store';
-import type { TxType } from '../types/invora';
+import type { Rack, TxType } from '../types/invora';
 
 interface DashboardPageProps {
   onOpenMaterial: (materialId: string) => void;
+  onOpenScanner: () => void;
+  onQuickTransaction: (materialId: string, txType: Exclude<TxType, 'UNDO'>) => void;
+  onQuickLabel: (materialId: string) => void;
   onGoTransaction: (txType: Exclude<TxType, 'UNDO'>) => void;
+  onGoStockOpname: () => void;
   onGoHandover: () => void;
   onGoLabels: () => void;
   onGoBinLoc: () => void;
@@ -50,7 +60,11 @@ const TX_LABEL: Record<TxType, string> = {
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   onOpenMaterial,
+  onOpenScanner,
+  onQuickTransaction,
+  onQuickLabel,
   onGoTransaction,
+  onGoStockOpname,
   onGoHandover,
   onGoLabels,
   onGoBinLoc,
@@ -70,9 +84,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     racks,
     storlocs,
     stocks,
+    bonans,
+    users,
     transactions,
     lowStockAlerts,
     overstockAlerts,
+    getMaterialTotalStock,
     theme,
     toggleTheme,
     syncNow,
@@ -83,6 +100,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   } = useInvora();
 
   const [notifOpen, setNotifOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const [usageExpanded, setUsageExpanded] = useState(() => role !== 'operator');
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -187,6 +206,58 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const maxMonthlyQty = Math.max(1, ...monthlyUsage.map((m) => m.totalQty));
   const totalDeptQty = deptUsage.reduce((sum, d) => sum + d.totalQty, 0);
+
+  const isClosedHandover = (status?: string | null) => ['1', '2', '3', '4'].includes((status ?? '').trim());
+  const openBonanCount = useMemo(
+    () => bonans.filter((b) => b.items.some((it) => !isClosedHandover(it.handover_status))).length,
+    [bonans]
+  );
+
+  const myTodayTxCount = useMemo(() => {
+    if (!currentUser) return 0;
+    const todayPrefix = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+    return transactions.filter(
+      (t) => t.operator_nik === currentUser.nik && (t.created_at || '').startsWith(todayPrefix)
+    ).length;
+  }, [currentUser, transactions]);
+
+  const topMovingMaterials = useMemo(() => {
+    const map = new Map<string, { materialId: string; code: string; name: string; unit: string; totalQty: number; txCount: number }>();
+    for (const tx of filteredOutTransactions) {
+      const mat = materials.find((m) => m.id === tx.material_id);
+      if (!mat) continue;
+      const cur = map.get(mat.id) ?? { materialId: mat.id, code: mat.code, name: mat.name, unit: mat.unit, totalQty: 0, txCount: 0 };
+      cur.totalQty += tx.qty;
+      cur.txCount += 1;
+      map.set(mat.id, cur);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.totalQty - a.totalQty)
+      .slice(0, 5);
+  }, [filteredOutTransactions, materials]);
+
+  const adminHealth = useMemo(() => {
+    const stockMatIds = new Set(stocks.filter((s) => s.qty > 0).map((s) => s.material_id));
+    const withoutStock = materials.filter((m) => !stockMatIds.has(m.id)).length;
+    const withoutMin = materials.filter((m) => m.min_stock === null || m.min_stock === undefined).length;
+    const usersWithoutEmail = users.filter((u) => !u.email).length;
+    return { withoutStock, withoutMin, usersWithoutEmail };
+  }, [materials, stocks, users]);
+
+  const quickSearchResults = useMemo(() => {
+    if (!quickQuery.trim()) return [];
+    const slMap = new Map(storlocs.map((s) => [s.id, s]));
+    const rkMap = new Map(racks.map((r) => [r.id, r]));
+    const rByMat = new Map<string, Rack[]>();
+    for (const st of stocks) {
+      const r = rkMap.get(st.rack_id);
+      if (!r) continue;
+      const arr = rByMat.get(st.material_id) ?? [];
+      arr.push(r);
+      rByMat.set(st.material_id, arr);
+    }
+    return searchMaterialsFuzzy(quickQuery, materials, rByMat, slMap).slice(0, 5);
+  }, [materials, quickQuery, racks, stocks, storlocs]);
 
   const handleExportUsageExcel = async () => {
     if (filteredOutTransactions.length === 0) {
@@ -359,73 +430,205 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </ClayCard>
       )}
 
-      {/* Ringkasan Stok: Total Stok sebagai fokus utama, diikuti status peringatan */}
+      {/* Bar Pencarian Cepat & Scan QR langsung dari Beranda */}
+      <ClayCard padding="sm" className="space-y-2.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B5E3B]" />
+            <input
+              type="search"
+              aria-label="Cari sparepart cepat di Beranda"
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder="Cari cepat kode, nama, atau alias sparepart..."
+              style={{ paddingLeft: '2.5rem' }}
+              className="clay-input text-xs"
+            />
+          </div>
+          <ClayButton variant="primary" onClick={onOpenScanner} className="shrink-0 px-4 text-xs">
+            <QrCode aria-hidden="true" className="h-4 w-4" />
+            Scan QR / Barcode
+          </ClayButton>
+        </div>
+
+        {quickQuery.trim() && (
+          <div className="space-y-1.5 border-t border-[#A7D7C5]/50 pt-2">
+            {quickSearchResults.length === 0 ? (
+              <p className="text-xs font-semibold text-[#4C6B5D]">
+                Tidak ada barang cocok dengan "{quickQuery}". Coba cek di menu BIN Loc.
+              </p>
+            ) : (
+              quickSearchResults.map((mat) => {
+                const qty = getMaterialTotalStock(mat.id);
+                return (
+                  <button
+                    key={mat.id}
+                    type="button"
+                    onClick={() => {
+                      setQuickQuery('');
+                      onOpenMaterial(mat.id);
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl bg-[#F5FBF8] px-3 py-2 text-left text-xs hover:bg-[#E8F6F0]"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono font-extrabold text-[#2E7D32]">{mat.code}</span>
+                      <p className="truncate font-bold text-[#0B5E3B]">{mat.name}</p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 font-mono text-[11px] font-extrabold text-[#0B5E3B] shadow-2xs">
+                      {qty} {mat.unit}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+      </ClayCard>
+
+      {/* Ringkasan Stok Interaktif (Actionable KPI Cards sesuai peran) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-12">
-        <ClayCard variant="mint" padding="sm" className="col-span-2 space-y-1 sm:col-span-5">
+        <button
+          type="button"
+          onClick={onGoBinLoc}
+          className="clay-card-mint col-span-2 space-y-1 p-3.5 text-left transition-transform active:scale-99 sm:col-span-4"
+        >
           <p className="text-[11px] font-bold uppercase text-[#0B5E3B]">Total Stok Tersedia</p>
           <p className="text-3xl font-extrabold text-[#0B5E3B]">{totalUnit}</p>
-          <p className="text-[11px] font-semibold text-[#0B5E3B]/85">{materials.length} jenis SKU sparepart di seluruh jalur</p>
-        </ClayCard>
-        <ClayCard padding="sm" className="space-y-1 sm:col-span-2">
-          <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">Total SKU</p>
-          <p className="text-2xl font-extrabold text-[#0B5E3B]">{materials.length}</p>
-          <p className="text-[11px] text-[#4C6B5D]">Master aktif</p>
-        </ClayCard>
-        <ClayCard variant="warn" padding="sm" className="space-y-1 sm:col-span-2">
+          <p className="text-[11px] font-semibold text-[#0B5E3B]/85">{materials.length} SKU aktif • Klik buka BIN Loc</p>
+        </button>
+
+        {pageAccess.handover !== 'none' ? (
+          <button
+            type="button"
+            onClick={onGoHandover}
+            className="clay-card space-y-1 p-3.5 text-left transition-transform active:scale-99 sm:col-span-3"
+          >
+            <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">Bonan OPEN</p>
+            <p className="text-2xl font-extrabold text-[#0B5E3B]">{openBonanCount}</p>
+            <p className="text-[11px] font-semibold text-[#2E7D32]">Belum close • Klik buka</p>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onGoBinLoc}
+            className="clay-card space-y-1 p-3.5 text-left transition-transform active:scale-99 sm:col-span-3"
+          >
+            <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">Total Rak</p>
+            <p className="text-2xl font-extrabold text-[#0B5E3B]">{racks.length}</p>
+            <p className="text-[11px] text-[#4C6B5D]">Master BIN Loc</p>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setNotifOpen(true)}
+          className="clay-card-warn space-y-1 p-3.5 text-left transition-transform active:scale-99 sm:col-span-2"
+        >
           <p className="text-[11px] font-bold uppercase">Menipis</p>
           <p className="text-2xl font-extrabold">{menipisCount}</p>
           <p className="text-[11px]">Perlu reorder</p>
-        </ClayCard>
-        <ClayCard variant="danger" padding="sm" className="col-span-2 space-y-1 sm:col-span-3">
-          <p className="text-[11px] font-bold uppercase">Stok Habis</p>
-          <p className="text-2xl font-extrabold">{habisCount}</p>
-          <p className="text-[11px]">Saldo Qty = 0</p>
-        </ClayCard>
+        </button>
+
+        {role === 'operator' ? (
+          <button
+            type="button"
+            onClick={() => onGoTransaction('OUT')}
+            className="clay-card col-span-2 space-y-1 p-3.5 text-left transition-transform active:scale-99 sm:col-span-3"
+          >
+            <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">Transaksi Saya Hari Ini</p>
+            <p className="text-2xl font-extrabold text-[#0B5E3B]">{myTodayTxCount}</p>
+            <p className="text-[11px] text-[#4C6B5D]">Shift oleh {currentUser?.name}</p>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setNotifOpen(true)}
+            className="clay-card-danger col-span-2 space-y-1 p-3.5 text-left transition-transform active:scale-99 sm:col-span-3"
+          >
+            <p className="text-[11px] font-bold uppercase">Stok Habis</p>
+            <p className="text-2xl font-extrabold">{habisCount}</p>
+            <p className="text-[11px]">Saldo Qty = 0 • Klik cek</p>
+          </button>
+        )}
       </div>
 
-      {/* Aksi Cepat Gudang */}
+      {/* Aksi Cepat Gudang (Disesuaikan dengan Peran) */}
       {(pageAccess.transactions === 'full' ||
         pageAccess.handover !== 'none' ||
         pageAccess.labels !== 'none' ||
         pageAccess.database !== 'none') && (
         <ClayCard className="space-y-3">
-          <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">Aksi Cepat Gudang</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+              Aksi Cepat {role === 'operator' ? 'Operator' : role === 'pengawas' ? 'Pengawas' : role === 'admin' ? 'Admin' : 'Gudang'}
+            </h2>
+            {role === 'operator' && habisCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setNotifOpen(true)}
+                className="min-h-[36px] rounded-full bg-[#FDECEC] px-3 py-1 text-[11px] font-extrabold text-[#8B1A1A]"
+              >
+                {habisCount} Stok Habis
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
             {pageAccess.transactions === 'full' && (
               <>
-                <ClayButton variant="primary" onClick={() => onGoTransaction('IN')}>
-                  <Plus className="h-4 w-4" />
-                  Goods Receipt
-                </ClayButton>
-                <ClayButton variant="dark" onClick={() => onGoTransaction('OUT')}>
-                  <ClipboardList className="h-4 w-4" />
-                  Bonan
-                </ClayButton>
+                {role === 'operator' ? (
+                  <>
+                    <ClayButton variant="dark" onClick={() => onGoTransaction('OUT')} className="col-span-1 sm:col-span-2">
+                      <ClipboardList aria-hidden="true" className="h-4 w-4" />
+                      Bonan (Keluar)
+                    </ClayButton>
+                    <ClayButton variant="primary" onClick={() => onGoTransaction('IN')} className="col-span-1 sm:col-span-2">
+                      <Plus aria-hidden="true" className="h-4 w-4" />
+                      Goods Receipt
+                    </ClayButton>
+                  </>
+                ) : (
+                  <>
+                    <ClayButton variant="primary" onClick={() => onGoTransaction('IN')}>
+                      <Plus aria-hidden="true" className="h-4 w-4" />
+                      Goods Receipt
+                    </ClayButton>
+                    <ClayButton variant="dark" onClick={() => onGoTransaction('OUT')}>
+                      <ClipboardList aria-hidden="true" className="h-4 w-4" />
+                      Bonan
+                    </ClayButton>
+                  </>
+                )}
                 <ClayButton variant="mint" onClick={() => onGoTransaction('MUTATION')}>
-                  <ArrowLeftRight className="h-4 w-4" />
+                  <ArrowLeftRight aria-hidden="true" className="h-4 w-4" />
                   Mutasi
                 </ClayButton>
                 <ClayButton variant="white" onClick={() => onGoTransaction('RETURN')}>
-                  <RotateCcw className="h-4 w-4" />
+                  <RotateCcw aria-hidden="true" className="h-4 w-4" />
                   Return
                 </ClayButton>
+                {permissions.canAdjust && (
+                  <ClayButton variant="dark" onClick={onGoStockOpname}>
+                    <ShieldAlert aria-hidden="true" className="h-4 w-4" />
+                    Stock Opname
+                  </ClayButton>
+                )}
               </>
             )}
             {pageAccess.handover !== 'none' && (
               <ClayButton variant="mint" onClick={onGoHandover}>
-                <ClipboardCheck className="h-4 w-4" />
+                <ClipboardCheck aria-hidden="true" className="h-4 w-4" />
                 Data Penyerahan
               </ClayButton>
             )}
             {pageAccess.labels !== 'none' && (
               <ClayButton variant="white" onClick={onGoLabels}>
-                <Tag className="h-4 w-4" />
+                <Tag aria-hidden="true" className="h-4 w-4" />
                 Label QR
               </ClayButton>
             )}
             {pageAccess.database !== 'none' && (
               <ClayButton variant="white" onClick={onGoDatabase}>
-                <Database className="h-4 w-4" />
+                <Database aria-hidden="true" className="h-4 w-4" />
                 Database
               </ClayButton>
             )}
@@ -433,19 +636,78 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </ClayCard>
       )}
 
-      {/* Dashboard Pemakaian Bulanan & Departement */}
+      {/* Panel Kesehatan Master Data (Khusus Admin) */}
+      {role === 'admin' && (
+        <ClayCard className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+              <Database aria-hidden="true" className="h-4 w-4 text-[#2E7D32]" />
+              Kesehatan Master Data &amp; Sinkronisasi
+            </h2>
+            <ClayButton variant="white" onClick={onGoDatabase} className="min-h-[44px] px-3 text-xs">
+              Kelola di Database
+            </ClayButton>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <button
+              type="button"
+              onClick={onGoBinLoc}
+              className="min-h-[44px] rounded-xl bg-[#F5FBF8] p-2.5 text-left text-xs hover:bg-[#E8F6F0]"
+            >
+              <p className="font-bold text-[#4C6B5D]">SKU Tanpa Stok</p>
+              <p className="mt-0.5 text-lg font-extrabold text-[#0B5E3B]">{adminHealth.withoutStock}</p>
+            </button>
+            <button
+              type="button"
+              onClick={onGoDatabase}
+              className="min-h-[44px] rounded-xl bg-[#F5FBF8] p-2.5 text-left text-xs hover:bg-[#E8F6F0]"
+            >
+              <p className="font-bold text-[#4C6B5D]">Tanpa Min Stock</p>
+              <p className="mt-0.5 text-lg font-extrabold text-[#0B5E3B]">{adminHealth.withoutMin}</p>
+            </button>
+            <button
+              type="button"
+              onClick={onGoDatabase}
+              className="min-h-[44px] rounded-xl bg-[#F5FBF8] p-2.5 text-left text-xs hover:bg-[#E8F6F0]"
+            >
+              <p className="font-bold text-[#4C6B5D]">User Tanpa Email</p>
+              <p className="mt-0.5 text-lg font-extrabold text-[#0B5E3B]">{adminHealth.usersWithoutEmail}</p>
+            </button>
+            <div className="rounded-xl bg-[#F5FBF8] p-2.5 text-xs">
+              <p className="font-bold text-[#4C6B5D]">Antrean Sinkron</p>
+              <p className="mt-0.5 text-lg font-extrabold text-[#0B5E3B]">
+                {pendingSyncCount > 0 ? `${pendingSyncCount} item` : 'Tersinkron'}
+              </p>
+            </div>
+          </div>
+        </ClayCard>
+      )}
+
+      {/* Dashboard Pemakaian Bulanan & Departement (Collapsible untuk Operator) */}
       <ClayCard className="space-y-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
-              <BarChart3 className="h-4 w-4 text-[#2E7D32]" />
-              Pemakaian Bulanan & Departement
-            </h2>
-            <p className="text-[11px] text-[#4C6B5D]">
-              Rekap pengeluaran sparepart (Bonan) • Periode aktif: <strong className="text-[#0B5E3B]">{activeRangeLabel}</strong>
-            </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                <BarChart3 aria-hidden="true" className="h-4 w-4 text-[#2E7D32]" />
+                Pemakaian Bulanan &amp; Departement
+              </h2>
+              <p className="text-[11px] text-[#4C6B5D]">
+                Rekap pengeluaran sparepart (Bonan) • Periode aktif: <strong className="text-[#0B5E3B]">{activeRangeLabel}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUsageExpanded((v) => !v)}
+              aria-expanded={usageExpanded}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-[#E8F6F0] px-3 text-xs font-extrabold text-[#0B5E3B] lg:hidden"
+            >
+              {usageExpanded ? 'Tutup' : 'Lihat Grafik'}
+              {usageExpanded ? <ChevronUp aria-hidden="true" className="h-4 w-4" /> : <ChevronDown aria-hidden="true" className="h-4 w-4" />}
+            </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {usageExpanded && (
+            <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-2xl bg-[#E8F6F0] p-1" role="group" aria-label="Filter rentang hari">
               {(
                 [
@@ -496,13 +758,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               disabled={exporting}
               className="px-3 text-xs"
             >
-              <Download className="h-4 w-4" />
+              <Download aria-hidden="true" className="h-4 w-4" />
               {exporting ? 'Ekspor...' : 'Export Excel'}
             </ClayButton>
+            <button
+              type="button"
+              onClick={() => setUsageExpanded(false)}
+              className="hidden min-h-[44px] items-center gap-1 rounded-xl bg-[#E8F6F0] px-3 text-xs font-extrabold text-[#0B5E3B] lg:inline-flex"
+            >
+              Lipat
+              <ChevronUp aria-hidden="true" className="h-4 w-4" />
+            </button>
           </div>
+          )}
+          {!usageExpanded && (
+            <button
+              type="button"
+              onClick={() => setUsageExpanded(true)}
+              className="hidden min-h-[44px] items-center gap-1 rounded-xl bg-[#E8F6F0] px-3 text-xs font-extrabold text-[#0B5E3B] lg:inline-flex"
+            >
+              Tampilkan Grafik
+              <ChevronDown aria-hidden="true" className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        {usageExpanded && (
+        <div className={`grid gap-4 ${role !== 'operator' ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
           {/* Pemakaian Bulanan */}
           <div className="space-y-2.5 rounded-2xl border border-[#A7D7C5]/60 bg-[#F5FBF8] p-3.5">
             <div className="flex items-center justify-between text-xs">
@@ -584,7 +866,41 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
           </div>
+
+          {role !== 'operator' && (
+            <div className="space-y-2.5 rounded-2xl border border-[#A7D7C5]/60 bg-[#F5FBF8] p-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-extrabold text-[#0B5E3B]">Top 5 Fast-Moving</span>
+                <span className="font-bold text-[#2E7D32]">{activeRangeLabel}</span>
+              </div>
+              {topMovingMaterials.length === 0 ? (
+                <p className="py-4 text-center text-xs text-[#4C6B5D]">Belum ada data keluar pada periode ini.</p>
+              ) : (
+                <div className="space-y-2">
+                  {topMovingMaterials.map((item, idx) => (
+                    <button
+                      key={item.materialId}
+                      type="button"
+                      onClick={() => onOpenMaterial(item.materialId)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl bg-white p-2 text-left text-xs hover:bg-[#E8F6F0]"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px] font-extrabold text-[#2E7D32]">
+                          #{idx + 1} • {item.code}
+                        </p>
+                        <p className="truncate font-bold text-[#0B5E3B]">{item.name}</p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-[#E8F6F0] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#0B5E3B]">
+                        {item.totalQty} {item.unit}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
+        )}
       </ClayCard>
 
       {/* Grid 2 Kolom di Tablet/Desktop untuk Peringatan Stok & Riwayat */}
@@ -607,15 +923,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           ) : (
             <div className="space-y-2">
               {lowStockAlerts.slice(0, 5).map(({ material, totalQty, status }) => (
-                <button
+                <div
                   key={material.id}
-                  type="button"
-                  onClick={() => onOpenMaterial(material.id)}
-                  className={`flex w-full items-center justify-between gap-3 p-3 text-left transition-transform active:scale-99 ${
+                  className={`flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between ${
                     status === 'habis' ? 'clay-card-danger' : 'clay-card-warn'
                   }`}
                 >
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenMaterial(material.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <p className="font-mono text-xs font-extrabold">{material.code}</p>
                     <p className="truncate text-sm font-bold">{material.name}</p>
                     <p className="text-[11px] opacity-85">
@@ -626,9 +944,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         ? ` • Max: ${material.max_stock} ${material.unit}`
                         : ''}
                     </p>
+                  </button>
+                  <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
+                    <StatusBadge status={status} qty={totalQty} unit={material.unit} />
+                    {pageAccess.transactions === 'full' && (
+                      <button
+                        type="button"
+                        onClick={() => onQuickTransaction(material.id, 'IN')}
+                        aria-label={`Tambah stok IN untuk ${material.code}`}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-white px-2.5 text-[11px] font-extrabold text-[#0B5E3B] shadow-2xs hover:bg-[#E8F6F0]"
+                      >
+                        <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                        IN
+                      </button>
+                    )}
+                    {pageAccess.labels === 'full' && (
+                      <button
+                        type="button"
+                        onClick={() => onQuickLabel(material.id)}
+                        aria-label={`Cetak label untuk ${material.code}`}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-white px-2.5 text-[11px] font-extrabold text-[#0B5E3B] shadow-2xs hover:bg-[#E8F6F0]"
+                      >
+                        <Tag aria-hidden="true" className="h-3.5 w-3.5" />
+                        Label
+                      </button>
+                    )}
                   </div>
-                  <StatusBadge status={status} qty={totalQty} unit={material.unit} />
-                </button>
+                </div>
               ))}
             </div>
           )}

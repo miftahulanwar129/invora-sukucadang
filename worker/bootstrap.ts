@@ -193,6 +193,11 @@ const ALPA1_DDL = [
     FOREIGN KEY (nik) REFERENCES users(nik)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_password_resets_nik ON password_resets(nik, expires_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS sync_meta (
+    id TEXT PRIMARY KEY,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
 ];
 
 const LABEL_DDL = [
@@ -354,6 +359,14 @@ export async function ensureDatabasesReady(env: Env): Promise<void> {
           )`
         ),
         env.ALPA1.prepare('CREATE INDEX IF NOT EXISTS idx_password_resets_nik ON password_resets(nik, expires_at DESC)'),
+        env.ALPA1.prepare(
+          `CREATE TABLE IF NOT EXISTS sync_meta (
+            id TEXT PRIMARY KEY,
+            version INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`
+        ),
+        env.ALPA1.prepare("INSERT OR IGNORE INTO sync_meta (id, version) VALUES ('global', 1)"),
       ]);
       isolateBootstrapped = true;
       return;
@@ -385,6 +398,7 @@ export async function ensureDatabasesReady(env: Env): Promise<void> {
          ('transaksi', 'ALPA5', NULL, NULL, '["ALPA5","ALPA6","ALPA7"]', 70, 90, 524288000),
          ('penyerahan', 'ALPA8', NULL, NULL, '["ALPA8","ALPA9","ALPA10"]', 70, 90, 524288000)`
     ),
+    env.ALPA1.prepare("INSERT OR IGNORE INTO sync_meta (id, version) VALUES ('global', 1)"),
   ];
 
   for (const u of DEMO_SNAPSHOT.users) {

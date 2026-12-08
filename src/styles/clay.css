@@ -38,68 +38,84 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Permukaan Claymorphism: sudut membulat 22-26px + dual outer shadow + inner highlight & tint */
+/* Permukaan & Interaksi Dasar: kursor & indikator fokus aksesibel */
+a[href],
+button:not(:disabled),
+summary,
+select:not(:disabled),
+label[for],
+input[type='checkbox']:not(:disabled),
+input[type='radio']:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+[role='tab']:not([aria-disabled='true']),
+[role='switch']:not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #0b5e3b;
+  outline-offset: 2px;
+}
+
+html.dark :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #7ee085;
+  outline-offset: 2px;
+}
+
+/* Permukaan Kartu: radius 18px dengan elevasi tenang agar modal & CTA utama menonjol */
 .clay-card {
-  background: linear-gradient(155deg, #ffffff 0%, #f6fcf9 100%);
-  border-radius: 24px;
-  border: 1px solid rgba(167, 215, 197, 0.55);
+  background: linear-gradient(160deg, #ffffff 0%, #f7fcf9 100%);
+  border-radius: 18px;
+  border: 1px solid rgba(167, 215, 197, 0.65);
   box-shadow:
-    0 12px 26px -8px rgba(11, 94, 59, 0.14),
-    0 4px 10px -2px rgba(167, 215, 197, 0.35),
-    inset 0 3px 6px rgba(255, 255, 255, 0.95),
-    inset 0 -4px 10px rgba(167, 215, 197, 0.36);
+    0 6px 16px -6px rgba(11, 94, 59, 0.09),
+    0 2px 5px -1px rgba(11, 94, 59, 0.04);
 }
 
 .clay-card-mint {
-  background: linear-gradient(155deg, #c3e7d9 0%, #a7d7c5 100%);
+  background: linear-gradient(155deg, #c6e9db 0%, #add9c8 100%);
   color: var(--invora-dark);
-  border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow:
-    0 12px 24px -8px rgba(11, 94, 59, 0.18),
-    0 4px 10px -2px rgba(11, 94, 59, 0.08),
-    inset 0 3px 8px rgba(255, 255, 255, 0.72),
-    inset 0 -5px 10px rgba(11, 94, 59, 0.14);
+  border-radius: 18px;
+  border: 1px solid rgba(11, 94, 59, 0.14);
+  box-shadow: 0 6px 14px -6px rgba(11, 94, 59, 0.12);
 }
 
 .clay-card-dark {
   background: linear-gradient(145deg, #0d7047 0%, #0b5e3b 65%, #07462b 100%);
   color: var(--invora-white);
-  border-radius: 26px;
+  border-radius: 20px;
   border: 1px solid rgba(167, 215, 197, 0.24);
-  box-shadow:
-    0 16px 32px -10px rgba(11, 94, 59, 0.42),
-    0 6px 14px -4px rgba(11, 94, 59, 0.25),
-    inset 0 3px 8px rgba(255, 255, 255, 0.24),
-    inset 0 -5px 12px rgba(5, 42, 26, 0.45);
+  box-shadow: 0 10px 22px -8px rgba(11, 94, 59, 0.34);
 }
 
 .clay-card-warn {
   background: linear-gradient(155deg, #fffaf0 0%, #fff1d0 100%);
   color: var(--invora-warn-text);
-  border-radius: 22px;
+  border-radius: 16px;
   border: 1px solid var(--invora-warn-border);
-  box-shadow:
-    0 10px 20px -8px rgba(217, 130, 43, 0.22),
-    inset 0 2px 5px rgba(255, 255, 255, 0.9),
-    inset 0 -4px 8px rgba(217, 130, 43, 0.16);
+  box-shadow: 0 4px 12px -6px rgba(217, 130, 43, 0.18);
 }
 
 .clay-card-danger {
   background: linear-gradient(155deg, #fff5f5 0%, #fde5e5 100%);
   color: var(--invora-danger-text);
-  border-radius: 22px;
+  border-radius: 16px;
   border: 1px solid var(--invora-danger-border);
-  box-shadow:
-    0 10px 20px -8px rgba(198, 40, 40, 0.2),
-    inset 0 2px 5px rgba(255, 255, 255, 0.9),
-    inset 0 -4px 8px rgba(198, 40, 40, 0.15);
+  box-shadow: 0 4px 12px -6px rgba(198, 40, 40, 0.16);
 }
 
-/* Tombol Clay Empuk: bayangan mengecil & turun halus saat ditekan */
+/* Tombol Aksi: radius 14px dengan target sentuh >= 44px */
 .clay-btn {
-  min-height: 48px;
-  border-radius: 20px;
+  min-height: 46px;
+  border-radius: 14px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -111,7 +127,7 @@ body {
 }
 
 .clay-btn-lg {
-  min-height: 54px;
+  min-height: 52px;
   padding-left: 20px;
   padding-right: 20px;
   font-size: 1rem;
@@ -209,39 +225,36 @@ body {
     inset 0 2px 6px rgba(120, 14, 14, 0.48);
 }
 
-/* Input Clay */
+/* Input Clay: radius 12px agar kontras dengan tombol dan kartu */
 .clay-input {
   width: 100%;
-  min-height: 48px;
-  padding: 12px 16px;
-  border-radius: 20px;
-  background: linear-gradient(180deg, #f3faf6 0%, #ffffff 100%);
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8fcfa;
   color: var(--invora-dark);
   font-weight: 600;
-  border: 1.5px solid rgba(167, 215, 197, 0.85);
-  box-shadow:
-    inset 0 3px 7px rgba(11, 94, 59, 0.08),
-    inset 0 -2px 4px rgba(255, 255, 255, 0.9),
-    0 4px 10px -4px rgba(11, 94, 59, 0.08);
-  outline: none;
+  border: 1.5px solid rgba(76, 107, 93, 0.35);
+  box-shadow: inset 0 2px 4px rgba(11, 94, 59, 0.05);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .clay-input::placeholder {
-  color: #6b8b7d;
+  color: #4c6b5d;
   font-weight: 500;
 }
 
-.clay-input:focus {
-  border-color: var(--invora-green);
-  box-shadow:
-    inset 0 2px 5px rgba(11, 94, 59, 0.06),
-    0 0 0 4px rgba(167, 215, 197, 0.55);
+.clay-input:focus,
+.clay-input:focus-visible {
+  border-color: var(--invora-dark);
+  outline: 2px solid var(--invora-green);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgba(167, 215, 197, 0.45);
 }
 
 /* Chip Clay */
 .clay-chip {
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: 999px;
   font-size: 0.8125rem;
@@ -361,49 +374,49 @@ body {
   animation: gooeyStemRetract 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Mode ponsel (<640px): ukuran font, tombol, input, & chip lebih ringkas dari desktop */
+/* Mode ponsel (<640px): jaga target sentuh minimal 44px sambil tetap ringkas */
 @media (max-width: 639px) {
   html {
-    font-size: 13.5px;
+    font-size: 14px;
   }
   .clay-card,
   .clay-card-mint,
   .clay-card-dark,
   .clay-card-warn,
   .clay-card-danger {
-    border-radius: 18px;
+    border-radius: 16px;
   }
   .clay-btn {
-    min-height: 38px;
-    padding: 6px 12px;
-    border-radius: 15px;
-    font-size: 0.78rem;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    font-size: 0.82rem;
     gap: 6px;
   }
   .clay-btn-lg {
-    min-height: 44px;
-    padding: 8px 16px;
-    font-size: 0.875rem;
+    min-height: 48px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
   }
   .clay-input {
-    min-height: 40px;
-    padding: 8px 12px;
-    border-radius: 15px;
-    font-size: 0.85rem;
+    min-height: 44px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    font-size: 0.9rem;
   }
   .clay-chip {
-    min-height: 32px;
-    padding: 4px 11px;
-    font-size: 0.75rem;
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 0.78rem;
   }
   .clay-scan-fab {
     width: 56px;
     height: 56px;
-    border-radius: 20px;
+    border-radius: 18px;
   }
 }
 
-/* Stiker Label 103 (64 x 32 mm, 3 kolom x 4 baris = 12 label/lembar, landscape) */
+/* Stiker Label 103 (63 x 31 mm, 3 kolom x 4 baris = 12 label/lembar, landscape) */
 .label-103-grid {
   display: grid;
   gap: 12px;
@@ -434,8 +447,8 @@ body {
 
 .label-103-card {
   position: relative;
-  width: 64mm;
-  height: 32mm;
+  width: 63mm;
+  height: 31mm;
   padding: 2.5px;
   overflow: hidden;
   border-radius: 8px;
@@ -490,11 +503,14 @@ body {
   flex-shrink: 0;
 }
 
-/* Utilitas Cetak Label & QR (Kertas A4 Portrait: 3 kolom x 4 baris di bagian atas halaman, 64 x 32 mm) */
+/* Utilitas Cetak Label & QR (Kertas A4 Portrait: 3 kolom x 4 baris di bagian atas halaman, 63 x 31 mm) */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm 5.5mm;
+    margin-top: 10mm;
+    margin-right: 7.5mm;
+    margin-bottom: 10mm;
+    margin-left: 7.5mm;
   }
   *,
   *::before,
@@ -548,20 +564,20 @@ body {
   }
   .label-103-grid {
     display: grid !important;
-    grid-template-columns: repeat(3, 64mm) !important;
-    grid-auto-rows: 32mm !important;
-    column-gap: 3.5mm !important;
-    row-gap: 3mm !important;
+    grid-template-columns: repeat(3, 63mm) !important;
+    grid-auto-rows: 31mm !important;
+    column-gap: 3mm !important;
+    row-gap: 7mm !important;
     justify-content: start !important;
   }
   .label-103-wrapper {
     display: contents !important;
   }
   .label-103-card {
-    width: 64mm !important;
-    height: 32mm !important;
-    min-height: 32mm !important;
-    max-height: 32mm !important;
+    width: 63mm !important;
+    height: 31mm !important;
+    min-height: 31mm !important;
+    max-height: 31mm !important;
     padding: 0.65mm !important;
     border-radius: 1.5mm !important;
     box-shadow: none !important;
@@ -697,13 +713,16 @@ html.dark .clay-input {
 }
 
 html.dark .clay-input::placeholder {
-  color: #7ea394;
+  color: #9bc0b1;
 }
 
-html.dark .clay-input:focus {
-  border-color: #4caf50;
+html.dark .clay-input:focus,
+html.dark .clay-input:focus-visible {
+  border-color: #7ee085;
+  outline: 2px solid #7ee085;
+  outline-offset: 1px;
   box-shadow:
-    0 0 0 4px rgba(76, 175, 80, 0.22),
+    0 0 0 4px rgba(126, 224, 133, 0.22),
     inset 0 2px 5px rgba(0, 0, 0, 0.35);
 }
 
@@ -848,4 +867,15 @@ html.dark .auto-fade-scroll.is-scrolling {
 html.dark .auto-fade-scroll:hover::-webkit-scrollbar-thumb,
 html.dark .auto-fade-scroll.is-scrolling::-webkit-scrollbar-thumb {
   background-color: rgba(167, 215, 197, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

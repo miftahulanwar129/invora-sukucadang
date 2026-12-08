@@ -73,8 +73,8 @@ export const ForcePasswordModal: React.FC = () => {
     >
       <ClayCard className="w-full max-w-md space-y-4">
         <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFF5D9] text-[#D9822B]">
-            <ShieldAlert className="h-6 w-6" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFF5D9] text-[#9A5200]">
+            <ShieldAlert aria-hidden="true" className="h-6 w-6" />
           </div>
           <div>
             <h2 id="force-pwd-title" className="text-base font-extrabold text-[#0B5E3B]">

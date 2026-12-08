@@ -31,6 +31,15 @@ export const PinModal: React.FC<PinModalProps> = ({
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, onClose, open]);
+
   if (!open) return null;
 
   const submitPin = async (value: string) => {
@@ -64,15 +73,23 @@ export const PinModal: React.FC<PinModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/45 p-3 backdrop-blur-xs sm:items-center">
-      <div className={`clay-card w-full max-w-sm p-5 ${shake ? 'clay-shake' : ''}`}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/45 p-3 backdrop-blur-xs sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pin-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className={`clay-card w-full max-w-sm p-5 shadow-2xl ${shake ? 'clay-shake' : ''}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]">
-              <ShieldCheck className="h-6 w-6" strokeWidth={2.5} />
+              <ShieldCheck aria-hidden="true" className="h-6 w-6" strokeWidth={2.5} />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-[#0B5E3B]">{title}</h3>
+              <h3 id="pin-modal-title" className="text-base font-extrabold text-[#0B5E3B]">{title}</h3>
               <p className="text-xs text-[#4C6B5D]">{description}</p>
             </div>
           </div>
@@ -80,9 +97,9 @@ export const PinModal: React.FC<PinModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal PIN"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E8F6F0] text-[#0B5E3B]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E8F6F0] text-[#0B5E3B]"
           >
-            <X className="h-5 w-5" />
+            <X aria-hidden="true" className="h-5 w-5" />
           </button>
         </div>
 

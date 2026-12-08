@@ -167,6 +167,15 @@ export const DatabasePage: React.FC = () => {
   }, [formModalOpen]);
 
   useEffect(() => {
+    if (!confirmDelete) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleting) setConfirmDelete(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDelete, deleting]);
+
+  useEffect(() => {
     if (!feedback) return;
     notify({
       type: feedback.ok ? 'success' : 'error',
@@ -175,7 +184,6 @@ export const DatabasePage: React.FC = () => {
     });
   }, [feedback, notify]);
 
-  const storlocsById = useMemo(() => new Map(storlocs.map((s) => [s.id, s])), [storlocs]);
   const categoriesById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const resetForms = () => {
@@ -264,7 +272,7 @@ export const DatabasePage: React.FC = () => {
         },
       ];
     } else if (tab === 'racks') {
-      sampleRows = [{ rack_name: 'E', level: 'Level 1', storloc_id: storlocs[0]?.id ?? 'sl-mek' }];
+      sampleRows = [{ rack_name: 'E', level: 'Level 1' }];
     } else if (tab === 'plants') {
       sampleRows = [{ code: 'P103', name: 'Plant Cikarang 3', color: '#0288D1' }];
     } else if (tab === 'storlocs') {
@@ -326,7 +334,6 @@ export const DatabasePage: React.FC = () => {
           rows.map((r) => ({
             rack_name: String(r.rack_name ?? r.nama_rak ?? r.NamaRak ?? ''),
             level: String(r.level ?? r.Level ?? 'Level 1'),
-            storloc_id: String(r.storloc_id ?? storlocs[0]?.id ?? 'sl-mek'),
           }))
         );
       } else if (tab === 'plants') {
@@ -396,9 +403,7 @@ export const DatabasePage: React.FC = () => {
   };
 
   const q = search.trim().toLowerCase();
-  const activeDbFilterCount =
-    (tab === 'materials' && filterCategory !== 'all' ? 1 : 0) +
-    (tab === 'racks' && filterStorloc !== 'all' ? 1 : 0);
+  const activeDbFilterCount = tab === 'materials' && filterCategory !== 'all' ? 1 : 0;
 
   const visibleDeletableIds = useMemo(() => {
     if (tab === 'materials') {
@@ -412,7 +417,6 @@ export const DatabasePage: React.FC = () => {
     if (tab === 'racks') {
       return racks
         .filter((r) => {
-          if (filterStorloc !== 'all' && r.storloc_id !== filterStorloc) return false;
           return !q || r.code.toLowerCase().includes(q) || r.rack_name.toLowerCase().includes(q);
         })
         .map((r) => r.id);
@@ -467,7 +471,7 @@ export const DatabasePage: React.FC = () => {
         onClick={() => toggleSelectId(id)}
         aria-label={`Tandai ${label}`}
         aria-pressed={checked}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all ${
+        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-all ${
           disabled
             ? 'cursor-not-allowed bg-gray-100 text-gray-300'
             : checked
@@ -717,7 +721,7 @@ export const DatabasePage: React.FC = () => {
               }}
             >
               <ClayInput
-                label="Kode Plant (Input Manual — Primary Key Unik)"
+                label="Kode Plant (Input Manual, Primary Key Unik)"
                 placeholder="Mis: P103"
                 value={plantCode}
                 onChange={(e) => setPlantCode(e.target.value)}
@@ -753,7 +757,7 @@ export const DatabasePage: React.FC = () => {
                       type="button"
                       onClick={() => setPlantColor(hex)}
                       aria-label={`Pilih warna Plant ${hex}`}
-                      className={`h-8 w-8 rounded-xl border-2 transition-transform active:scale-95 ${
+                      className={`h-11 w-11 rounded-xl border-2 transition-transform active:scale-95 ${
                         plantColor.toUpperCase() === hex ? 'scale-110 border-[#0B5E3B] ring-2 ring-[#A7D7C5]' : 'border-white shadow-xs'
                       }`}
                       style={{ backgroundColor: hex }}
@@ -799,7 +803,7 @@ export const DatabasePage: React.FC = () => {
                 {editingId ? `Mengedit StorLoc ID: ${editingId}` : 'ID StorLoc dibuat otomatis oleh sistem (unik).'}
               </div>
               <ClayInput
-                label="Kode StorLoc (Input Manual — Tidak Boleh Sama)"
+                label="Kode StorLoc (Input Manual, Tidak Boleh Sama)"
                 placeholder="Mis: SL-UTL"
                 value={slCode}
                 onChange={(e) => setSlCode(e.target.value)}
@@ -835,7 +839,7 @@ export const DatabasePage: React.FC = () => {
                       type="button"
                       onClick={() => setSlColor(hex)}
                       aria-label={`Pilih warna ${hex}`}
-                      className={`h-8 w-8 rounded-xl border-2 transition-transform active:scale-95 ${
+                      className={`h-11 w-11 rounded-xl border-2 transition-transform active:scale-95 ${
                         slColor.toUpperCase() === hex ? 'scale-110 border-[#0B5E3B] ring-2 ring-[#A7D7C5]' : 'border-white shadow-xs'
                       }`}
                       style={{ backgroundColor: hex }}
@@ -912,7 +916,7 @@ export const DatabasePage: React.FC = () => {
                       type="button"
                       onClick={() => setCatColor(hex)}
                       aria-label={`Pilih warna kategori ${hex}`}
-                      className={`h-8 w-8 rounded-xl border-2 transition-transform active:scale-95 ${
+                      className={`h-11 w-11 rounded-xl border-2 transition-transform active:scale-95 ${
                         catColor.toUpperCase() === hex ? 'scale-110 border-[#0B5E3B] ring-2 ring-[#A7D7C5]' : 'border-white shadow-xs'
                       }`}
                       style={{ backgroundColor: hex }}
@@ -1026,7 +1030,7 @@ export const DatabasePage: React.FC = () => {
                 onChange={(e) => setUserName(e.target.value)}
               />
               <ClayInput
-                label="Email Pemulihan (Opsional — untuk Reset Password)"
+                label="Email Pemulihan (Opsional, untuk Reset Password)"
                 type="email"
                 placeholder="Mis: agus@perusahaan.com"
                 value={userEmail}
@@ -1065,7 +1069,7 @@ export const DatabasePage: React.FC = () => {
                               opt === 'none'
                                 ? 'bg-[#C62828] text-white'
                                 : opt === 'read'
-                                  ? 'bg-[#D9822B] text-white'
+                                  ? 'bg-[#B45309] text-white'
                                   : 'bg-[#2E7D32] text-white';
                             return (
                               <button
@@ -1079,7 +1083,7 @@ export const DatabasePage: React.FC = () => {
                                     [key as PageKey]: opt,
                                   }))
                                 }
-                                className={`rounded-lg px-2 py-1 text-[10px] font-extrabold transition-colors ${
+                                className={`min-h-[44px] rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
                                   active
                                     ? `${activeCls} shadow-2xs`
                                     : 'bg-[#F5FBF8] text-[#4C6B5D] hover:bg-[#E8F6F0]'
@@ -1111,7 +1115,7 @@ export const DatabasePage: React.FC = () => {
               Daftar Data {tabs.find((t) => t.id === tab)?.label}
             </h2>
             <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              {(tab === 'materials' || tab === 'racks') && (
+              {tab === 'materials' && (
                 <ClayButton
                   variant={filterOpen || activeDbFilterCount > 0 ? 'primary' : 'white'}
                   onClick={() => setFilterOpen((v) => !v)}
@@ -1141,7 +1145,7 @@ export const DatabasePage: React.FC = () => {
             </div>
           </div>
 
-          {filterOpen && (tab === 'materials' || tab === 'racks') && (
+          {filterOpen && tab === 'materials' && (
             <div className="space-y-2 rounded-2xl border border-[#A7D7C5]/70 bg-[#F5FBF8] p-3">
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {tab === 'materials' && (
@@ -1154,20 +1158,6 @@ export const DatabasePage: React.FC = () => {
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
-                      </option>
-                    ))}
-                  </ClaySelect>
-                )}
-                {tab === 'racks' && (
-                  <ClaySelect
-                    label="StorLoc"
-                    value={filterStorloc}
-                    onChange={(e) => setFilterStorloc(e.target.value)}
-                  >
-                    <option value="all">Semua StorLoc</option>
-                    {storlocs.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.code} — {s.name}
                       </option>
                     ))}
                   </ClaySelect>
@@ -1197,9 +1187,9 @@ export const DatabasePage: React.FC = () => {
                   type="button"
                   onClick={toggleSelectAll}
                   disabled={visibleDeletableIds.length === 0}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-extrabold text-[#0B5E3B] shadow-2xs disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-extrabold text-[#0B5E3B] shadow-2xs disabled:opacity-50"
                 >
-                  {allVisibleSelected ? <CheckSquare className="h-4 w-4 text-[#2E7D32]" /> : <Square className="h-4 w-4" />}
+                  {allVisibleSelected ? <CheckSquare aria-hidden="true" className="h-4 w-4 text-[#2E7D32]" /> : <Square aria-hidden="true" className="h-4 w-4" />}
                   {allVisibleSelected ? 'Batal Tandai' : 'Tandai Semua'}
                 </button>
                 {selectedIds.length > 0 && (
@@ -1210,7 +1200,7 @@ export const DatabasePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedIds([])}
-                      className="rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] font-bold text-[#4C6B5D]"
+                      className="min-h-[44px] rounded-xl bg-white/80 px-3 py-1.5 text-[11px] font-bold text-[#4C6B5D]"
                     >
                       Reset
                     </button>
@@ -1280,10 +1270,10 @@ export const DatabasePage: React.FC = () => {
                           setMatMax(m.max_stock !== null && m.max_stock !== undefined ? String(m.max_stock) : '');
                           setFeedback(null);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                         aria-label={`Edit ${m.code}`}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil aria-hidden="true" className="h-4 w-4" />
                       </button>
                       {permissions.canDelete && (
                         <button
@@ -1294,10 +1284,10 @@ export const DatabasePage: React.FC = () => {
                               run: () => deleteMaterial(m.id),
                             })
                           }
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                           aria-label={`Hapus ${m.code}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -1307,7 +1297,6 @@ export const DatabasePage: React.FC = () => {
             {tab === 'racks' &&
               racks
                 .filter((r) => {
-                  if (filterStorloc !== 'all' && r.storloc_id !== filterStorloc) return false;
                   return !q || r.code.toLowerCase().includes(q) || r.rack_name.toLowerCase().includes(q);
                 })
                 .map((r) => (
@@ -1326,7 +1315,6 @@ export const DatabasePage: React.FC = () => {
                         <p className="mt-1 font-bold text-[#0B5E3B]">
                           Nama: {r.rack_name} • {r.level}
                         </p>
-                        <p className="text-[#4C6B5D]">StorLoc: {storlocsById.get(r.storloc_id)?.code ?? '-'}</p>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1338,10 +1326,10 @@ export const DatabasePage: React.FC = () => {
                           setRackLevel(r.level);
                           setFeedback(null);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                         aria-label={`Edit ${r.code}`}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil aria-hidden="true" className="h-4 w-4" />
                       </button>
                       {permissions.canDelete && (
                         <button
@@ -1352,10 +1340,10 @@ export const DatabasePage: React.FC = () => {
                               run: () => deleteRack(r.id),
                             })
                           }
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                           aria-label={`Hapus ${r.code}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -1397,10 +1385,10 @@ export const DatabasePage: React.FC = () => {
                           setPlantColor(p.color || '#0B5E3B');
                           setFeedback(null);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                         aria-label={`Edit ${p.code}`}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil aria-hidden="true" className="h-4 w-4" />
                       </button>
                       {permissions.canDelete && (
                         <button
@@ -1411,10 +1399,10 @@ export const DatabasePage: React.FC = () => {
                               run: () => deletePlant(p.code),
                             })
                           }
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                           aria-label={`Hapus ${p.code}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -1458,10 +1446,10 @@ export const DatabasePage: React.FC = () => {
                           setSlColor(s.color || '#2E7D32');
                           setFeedback(null);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                         aria-label={`Edit ${s.code}`}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil aria-hidden="true" className="h-4 w-4" />
                       </button>
                       {permissions.canDelete && (
                         <button
@@ -1472,10 +1460,10 @@ export const DatabasePage: React.FC = () => {
                               run: () => deleteStorloc(s.id),
                             })
                           }
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                           aria-label={`Hapus ${s.code}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -1515,10 +1503,10 @@ export const DatabasePage: React.FC = () => {
                           setCatColor(c.color || '#0B5E3B');
                           setFeedback(null);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                         aria-label={`Edit ${c.name}`}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil aria-hidden="true" className="h-4 w-4" />
                       </button>
                       {permissions.canDelete && (
                         <button
@@ -1529,10 +1517,10 @@ export const DatabasePage: React.FC = () => {
                               run: () => deleteCategory(c.id),
                             })
                           }
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                           aria-label={`Hapus ${c.name}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -1564,10 +1552,10 @@ export const DatabasePage: React.FC = () => {
                           setDeptName(d.name);
                           setFeedback(null);
                         }}
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                         aria-label={`Edit ${d.name}`}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil aria-hidden="true" className="h-4 w-4" />
                       </button>
                       {permissions.canDelete && (
                         <button
@@ -1578,10 +1566,10 @@ export const DatabasePage: React.FC = () => {
                               run: () => deleteDepartment(d.id),
                             })
                           }
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                           aria-label={`Hapus ${d.name}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </button>
                       )}
                     </div>
@@ -1619,25 +1607,17 @@ export const DatabasePage: React.FC = () => {
                           </div>
                           <p className="mt-1 text-sm font-extrabold text-[#0B5E3B]">{u.name}</p>
                           {u.email && <p className="text-[11px] font-semibold text-[#4C6B5D]">{u.email}</p>}
-                          <div className="mt-1 flex flex-wrap gap-1">
+                          <p className="mt-1 text-[11px] font-medium text-[#4C6B5D]">
+                            Akses:{' '}
                             {PAGE_PERMISSION_LABELS.map(({ key, label }) => {
                               const perms = normalizePagePermissions(u.page_permissions, DEFAULT_STAFF_PAGES);
                               const lv = perms[key];
                               if (lv === 'none') return null;
-                              return (
-                                <span
-                                  key={key}
-                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold border ${
-                                    lv === 'read'
-                                      ? 'bg-[#FFF5D9] text-[#7A4B00] border-[#F5D08A]'
-                                      : 'bg-white text-[#0B5E3B] border-[#A7D7C5]/70'
-                                  }`}
-                                >
-                                  {label} {lv === 'read' ? '(RO)' : ''}
-                                </span>
-                              );
-                            })}
-                          </div>
+                              return `${label}${lv === 'read' ? ' (RO)' : ''}`;
+                            })
+                              .filter(Boolean)
+                              .join(', ') || 'Tidak ada akses'}
+                          </p>
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -1653,10 +1633,10 @@ export const DatabasePage: React.FC = () => {
                             setUserPages(normalizePagePermissions(u.page_permissions, DEFAULT_STAFF_PAGES));
                             setFeedback(null);
                           }}
-                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
                           aria-label={`Edit user ${u.nik}`}
                         >
-                          <Pencil className="h-4 w-4" />
+                          <Pencil aria-hidden="true" className="h-4 w-4" />
                         </button>
                         {permissions.canDelete && !isSelf && (
                           <button
@@ -1667,10 +1647,10 @@ export const DatabasePage: React.FC = () => {
                                 run: () => deleteUser(u.nik),
                               })
                             }
-                            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                            className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                             aria-label={`Hapus user ${u.nik}`}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 aria-hidden="true" className="h-4 w-4" />
                           </button>
                         )}
                       </div>
@@ -1698,14 +1678,22 @@ export const DatabasePage: React.FC = () => {
 
       {/* Modal Konfirmasi Hapus */}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#072E1E]/45 p-4 backdrop-blur-xs">
-          <div className="clay-card w-full max-w-sm space-y-4 p-5">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#072E1E]/45 p-4 backdrop-blur-xs"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="db-confirm-delete-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleting) setConfirmDelete(null);
+          }}
+        >
+          <div className="clay-card w-full max-w-sm space-y-4 p-5 shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FDECEC] text-[#C62828]">
-                <AlertTriangle className="h-6 w-6" />
+                <AlertTriangle aria-hidden="true" className="h-6 w-6" />
               </div>
               <div>
-                <h3 className="text-base font-extrabold text-[#0B5E3B]">Konfirmasi Hapus Data</h3>
+                <h3 id="db-confirm-delete-title" className="text-base font-extrabold text-[#0B5E3B]">Konfirmasi Hapus Data</h3>
                 <p className="mt-1 text-xs text-[#4C6B5D]">
                   Apakah Anda yakin ingin menghapus <strong className="text-[#0B5E3B]">{confirmDelete.label}</strong>?
                 </p>

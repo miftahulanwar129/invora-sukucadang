@@ -107,7 +107,7 @@ export const SupervisorStoragePanel: React.FC = () => {
     try {
       const tables = TABLES_PER_GROUP[dbInfo.group];
       const wb = new ExcelJS.Workbook();
-      wb.creator = 'INVORA WMS — PT Dellifood Sentosa Corpindo';
+      wb.creator = 'INVORA WMS - PT Dellifood Sentosa Corpindo';
       wb.created = new Date();
 
       let totalRowsExported = 0;
@@ -313,8 +313,8 @@ export const SupervisorStoragePanel: React.FC = () => {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
-            <HardDrive className="h-4 w-4 text-[#2E7D32]" />
-            Panel Supervisor — 10 Database D1 (ALPA1–ALPA10)
+            <HardDrive aria-hidden="true" className="h-4 w-4 text-[#2E7D32]" />
+            Panel Supervisor: 10 Database D1 (ALPA1-ALPA10)
           </h2>
           <p className="text-xs text-[#4C6B5D]">
             Paket Gratis Cloudflare: 10 DB × 500 MB = 5 GB. Peringatan di 70%, wajib rotasi di 90% (±450 MB).
@@ -341,7 +341,7 @@ export const SupervisorStoragePanel: React.FC = () => {
           {warningDbs.map((d) => (
             <p key={d.dbKey}>
               • <strong>{d.dbKey}</strong> ({GROUP_LABELS[d.group]}): terisi <strong>{d.usagePct}%</strong> (
-              {formatBytes(d.sizeBytes)} / 500 MB) — {d.status === 'critical' ? 'WAJIB ROTASI SEGERA' : 'Siapkan arsip & rotasi'}.
+              {formatBytes(d.sizeBytes)} / 500 MB): {d.status === 'critical' ? 'WAJIB ROTASI SEGERA' : 'Siapkan arsip & rotasi'}.
             </p>
           ))}
         </div>
@@ -390,7 +390,7 @@ export const SupervisorStoragePanel: React.FC = () => {
                   </div>
                   <div className="space-y-0.5 text-[11px] text-[#4C6B5D]">
                     <p>Sebelumnya (Riwayat): <strong>{rot.previous_db ?? '-'}</strong></p>
-                    <p>Menunggu Reset: <strong className={rot.pending_reset_db ? 'text-[#D9822B]' : ''}>{rot.pending_reset_db ?? '-'}</strong></p>
+                    <p>Menunggu Reset: <strong className={rot.pending_reset_db ? 'text-[#9A5200]' : ''}>{rot.pending_reset_db ?? '-'}</strong></p>
                   </div>
                   <ClayButton
                     variant="white"
@@ -416,7 +416,7 @@ export const SupervisorStoragePanel: React.FC = () => {
                   dbInfo.status === 'critical'
                     ? 'bg-[#C62828]'
                     : dbInfo.status === 'warning'
-                      ? 'bg-[#D9822B]'
+                      ? 'bg-[#B45309]'
                       : 'bg-[#2E7D32]';
                 const canReset = dbInfo.dbKey !== 'ALPA1' && dbInfo.role !== 'active';
                 const resetLockedByArchive = dbInfo.group !== 'label' && !dbInfo.archiveReady;
@@ -478,12 +478,12 @@ export const SupervisorStoragePanel: React.FC = () => {
 
                     {dbInfo.archiveReady && dbInfo.dbKey !== 'ALPA1' && (
                       <p className="flex items-center gap-1 text-[10px] font-bold text-[#2E7D32]">
-                        <CheckCircle2 className="h-3 w-3" /> Arsip sudah diunduh — Reset terbuka (wajib PIN Supervisor).
+                        <CheckCircle2 aria-hidden="true" className="h-3 w-3" /> Arsip sudah diunduh, Reset terbuka (wajib PIN Supervisor).
                       </p>
                     )}
                     {canReset && dbInfo.group === 'label' && !dbInfo.archiveReady && (
-                      <p className="flex items-center gap-1 text-[10px] font-semibold text-[#D9822B]">
-                        <AlertTriangle className="h-3 w-3" /> Disarankan unduh arsip label dulu sebelum reset.
+                      <p className="flex items-center gap-1 text-[10px] font-semibold text-[#9A5200]">
+                        <AlertTriangle aria-hidden="true" className="h-3 w-3" /> Disarankan unduh arsip label dulu sebelum reset.
                       </p>
                     )}
                   </div>

@@ -37,7 +37,7 @@ export const GooeyNotification: React.FC = () => {
     <div
       aria-live="polite"
       aria-atomic="false"
-      className="no-print pointer-events-none fixed inset-x-0 top-3 z-[100] flex flex-col items-center gap-2.5 px-3"
+      className="no-print pointer-events-none fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 px-4"
     >
       {/* Hidden SVG filter for authentic liquid Gooey Drop morphing */}
       <svg className="pointer-events-none absolute h-0 w-0" aria-hidden="true">
@@ -78,16 +78,16 @@ export const GooeyNotification: React.FC = () => {
 
             {/* Crisp foreground content */}
             <div
-              className="relative flex items-center gap-2.5 rounded-[26px] border border-white/25 px-3.5 py-2.5 text-white shadow-[0_14px_30px_-8px_rgba(7,46,30,0.45)]"
+              className="relative flex items-center gap-3 rounded-[26px] border border-white/30 px-4 py-3.5 text-white shadow-[0_22px_48px_-10px_rgba(7,46,30,0.65)] ring-4 ring-black/10"
               style={{ background: tone.bg }}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 shadow-inner">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 shadow-inner">
                 {tone.icon}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-extrabold leading-tight text-white">{toast.title}</p>
+                <p className="text-sm font-extrabold leading-tight text-white">{toast.title}</p>
                 {toast.message && (
-                  <p className="mt-0.5 line-clamp-2 text-[11px] font-medium leading-snug text-white/90">
+                  <p className="mt-0.5 line-clamp-3 text-xs font-medium leading-snug text-white/95">
                     {toast.message}
                   </p>
                 )}

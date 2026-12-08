@@ -53,7 +53,7 @@ export const ClayConfirmModal: React.FC<ClayConfirmModalProps> = ({
                 danger ? 'bg-[#FDECEC] text-[#C62828]' : 'bg-[#E8F6F0] text-[#0B5E3B]'
               }`}
             >
-              {danger ? <AlertTriangle className="h-5 w-5" /> : <BellRing className="h-5 w-5" />}
+              {danger ? <AlertTriangle aria-hidden="true" className="h-5 w-5" /> : <BellRing aria-hidden="true" className="h-5 w-5" />}
             </div>
             <div>
               <span
@@ -72,9 +72,9 @@ export const ClayConfirmModal: React.FC<ClayConfirmModalProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Tutup konfirmasi"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
           >
-            <X className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
 

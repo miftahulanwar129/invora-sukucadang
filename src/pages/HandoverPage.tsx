@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -117,6 +117,15 @@ export const HandoverPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!saveModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setSaveModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [saveModalOpen, saving]);
 
   const guardUnsavedNav = (action: () => void) => {
     if (pendingUpdates.length > 0) {
@@ -595,8 +604,8 @@ export const HandoverPage: React.FC = () => {
                         {batch.bonanCount} No Bonan • {batch.rows.length} item barang
                       </p>
                     </div>
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]">
-                      <ChevronRight className="h-5 w-5" />
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]">
+                      <ChevronRight aria-hidden="true" className="h-5 w-5" />
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -632,7 +641,7 @@ export const HandoverPage: React.FC = () => {
                       setPage(1);
                     })
                   }
-                  className="min-h-[38px] px-3 py-1.5 text-xs"
+                  className="min-h-[44px] px-3 py-1.5 text-xs"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   Kembali ke Daftar
@@ -714,7 +723,7 @@ export const HandoverPage: React.FC = () => {
                     setPageSize(Number(e.target.value));
                     setPage(1);
                   }}
-                  className="clay-input min-h-[38px] w-24 px-2 py-1 text-xs font-bold"
+                  className="clay-input min-h-[44px] w-28 px-2.5 py-1 text-xs font-bold"
                 >
                   <option value={25}>25 / hal</option>
                   <option value={50}>50 / hal</option>
@@ -728,7 +737,7 @@ export const HandoverPage: React.FC = () => {
                       setFilterStorloc('all');
                       setFilterDate('');
                     }}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#FDECEC] px-2.5 text-xs font-bold text-[#8B1A1A]"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-[#FDECEC] px-3 text-xs font-bold text-[#8B1A1A]"
                   >
                     <X className="h-3.5 w-3.5" />
                     Reset
@@ -766,7 +775,7 @@ export const HandoverPage: React.FC = () => {
                   <option value="all">Semua StorLoc</option>
                   {storlocs.map((sl) => (
                     <option key={sl.id} value={sl.id}>
-                      {sl.code} — {sl.name}
+                      {sl.code} - {sl.name}
                     </option>
                   ))}
                 </ClaySelect>
@@ -860,8 +869,8 @@ export const HandoverPage: React.FC = () => {
                                   const nextVal = e.target.value as HandoverStatus;
                                   setDraftStatuses((prev) => ({ ...prev, [row.id]: nextVal }));
                                 }}
-                                className={`clay-input min-h-[38px] sm:w-36 px-2.5 py-1 text-xs font-extrabold ${
-                                  isClosedStatus(currentStatus) ? 'border-[#2E7D32]' : 'border-[#D9822B]'
+                                className={`clay-input min-h-[44px] sm:w-36 px-2.5 py-1 text-xs font-extrabold ${
+                                  isClosedStatus(currentStatus) ? 'border-[#2E7D32]' : 'border-[#B45309]'
                                 } ${isReadOnly ? 'cursor-not-allowed opacity-70' : ''}`}
                               >
                                 {HANDOVER_STATUS_OPTIONS.map((opt) => (
@@ -998,8 +1007,8 @@ export const HandoverPage: React.FC = () => {
                                     [row.id]: nextVal,
                                   }));
                                 }}
-                                className={`clay-input min-h-[36px] min-w-[132px] px-2.5 py-1 text-xs font-extrabold ${
-                                  isClosedStatus(currentStatus) ? 'border-[#2E7D32]' : 'border-[#D9822B]'
+                                className={`clay-input min-h-[44px] min-w-[132px] px-2.5 py-1 text-xs font-extrabold ${
+                                  isClosedStatus(currentStatus) ? 'border-[#2E7D32]' : 'border-[#B45309]'
                                 } ${isReadOnly ? 'cursor-not-allowed opacity-70' : ''}`}
                               >
                                 {HANDOVER_STATUS_OPTIONS.map((opt) => (
@@ -1033,7 +1042,7 @@ export const HandoverPage: React.FC = () => {
                   variant="white"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[36px] px-3 py-1 text-xs"
+                  className="min-h-[44px] px-3 py-1 text-xs"
                 >
                   Sebelumnya
                 </ClayButton>
@@ -1044,7 +1053,7 @@ export const HandoverPage: React.FC = () => {
                   variant="white"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="min-h-[36px] px-3 py-1 text-xs"
+                  className="min-h-[44px] px-3 py-1 text-xs"
                 >
                   Berikutnya
                 </ClayButton>
@@ -1077,19 +1086,25 @@ export const HandoverPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="handover-date-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !saving) setSaveModalOpen(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !saving) setSaveModalOpen(false);
+          }}
         >
-          <ClayCard className="w-full max-w-md space-y-4">
+          <ClayCard className="w-full max-w-md space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]">
-                  <Calendar className="h-5 w-5" />
+                  <Calendar aria-hidden="true" className="h-5 w-5" />
                 </div>
                 <div>
                   <h3 id="handover-date-modal-title" className="text-base font-extrabold text-[#0B5E3B]">
                     Tanggal Data Penyerahan
                   </h3>
                   <p className="text-[11px] text-[#4C6B5D]">
-                    Data berstatus 1–4 akan dikelompokkan ke halaman CLOSED sesuai tanggal ini
+                    Data berstatus 1-4 akan dikelompokkan ke halaman CLOSED sesuai tanggal ini
                   </p>
                 </div>
               </div>
@@ -1097,9 +1112,9 @@ export const HandoverPage: React.FC = () => {
                 type="button"
                 onClick={() => setSaveModalOpen(false)}
                 aria-label="Tutup modal tanggal"
-                className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"
               >
-                <X className="h-4 w-4" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
 

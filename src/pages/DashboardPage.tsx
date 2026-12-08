@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -67,6 +67,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     pendingSyncCount,
     backendMode,
     materials,
+    racks,
+    storlocs,
     stocks,
     transactions,
     lowStockAlerts,
@@ -81,11 +83,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   } = useInvora();
 
   const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notifOpen]);
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [rangePreset, setRangePreset] = useState<'all' | '7d' | '14d' | '30d'>('all');
   const [exporting, setExporting] = useState(false);
 
-  const totalUnit = stocks.reduce((sum, s) => sum + s.qty, 0);
+  const activeMaterialIds = useMemo(() => new Set(materials.map((m) => m.id)), [materials]);
+  const activeRackIds = useMemo(() => new Set(racks.map((r) => r.id)), [racks]);
+  const activeStorlocIds = useMemo(() => new Set(storlocs.map((s) => s.id)), [storlocs]);
+  const totalUnit = useMemo(
+    () =>
+      stocks.reduce(
+        (sum, s) =>
+          activeMaterialIds.has(s.material_id) &&
+          activeRackIds.has(s.rack_id) &&
+          activeStorlocIds.has(s.storloc_id)
+            ? sum + s.qty
+            : sum,
+        0
+      ),
+    [stocks, activeMaterialIds, activeRackIds, activeStorlocIds]
+  );
   const habisCount = lowStockAlerts.filter((a) => a.status === 'habis').length;
   const menipisCount = lowStockAlerts.filter((a) => a.status === 'menipis').length;
   const totalAlertCount = lowStockAlerts.length + overstockAlerts.length;
@@ -284,7 +310,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             >
               <Bell className="h-5 w-5" />
               {totalAlertCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#D9822B] px-1 text-[10px] font-extrabold text-white">
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#B45309] px-1 text-[10px] font-extrabold text-white">
                   {totalAlertCount}
                 </span>
               )}
@@ -333,27 +359,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </ClayCard>
       )}
 
-      {/* 4 Kartu Ringkasan Stok */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <ClayCard padding="sm" className="space-y-1">
+      {/* Ringkasan Stok: Total Stok sebagai fokus utama, diikuti status peringatan */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-12">
+        <ClayCard variant="mint" padding="sm" className="col-span-2 space-y-1 sm:col-span-5">
+          <p className="text-[11px] font-bold uppercase text-[#0B5E3B]">Total Stok Tersedia</p>
+          <p className="text-3xl font-extrabold text-[#0B5E3B]">{totalUnit}</p>
+          <p className="text-[11px] font-semibold text-[#0B5E3B]/85">{materials.length} jenis SKU sparepart di seluruh jalur</p>
+        </ClayCard>
+        <ClayCard padding="sm" className="space-y-1 sm:col-span-2">
           <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">Total SKU</p>
           <p className="text-2xl font-extrabold text-[#0B5E3B]">{materials.length}</p>
-          <p className="text-[11px] text-[#4C6B5D]">Jenis sparepart</p>
+          <p className="text-[11px] text-[#4C6B5D]">Master aktif</p>
         </ClayCard>
-        <ClayCard variant="mint" padding="sm" className="space-y-1">
-          <p className="text-[11px] font-bold uppercase text-[#0B5E3B]">Total Stok</p>
-          <p className="text-2xl font-extrabold text-[#0B5E3B]">{totalUnit}</p>
-          <p className="text-[11px] text-[#0B5E3B]/80">Seluruh jalur</p>
-        </ClayCard>
-        <ClayCard variant="warn" padding="sm" className="space-y-1">
-          <p className="text-[11px] font-bold uppercase">Stok Menipis</p>
+        <ClayCard variant="warn" padding="sm" className="space-y-1 sm:col-span-2">
+          <p className="text-[11px] font-bold uppercase">Menipis</p>
           <p className="text-2xl font-extrabold">{menipisCount}</p>
           <p className="text-[11px]">Perlu reorder</p>
         </ClayCard>
-        <ClayCard variant="danger" padding="sm" className="space-y-1">
+        <ClayCard variant="danger" padding="sm" className="col-span-2 space-y-1 sm:col-span-3">
           <p className="text-[11px] font-bold uppercase">Stok Habis</p>
           <p className="text-2xl font-extrabold">{habisCount}</p>
-          <p className="text-[11px]">Qty = 0</p>
+          <p className="text-[11px]">Saldo Qty = 0</p>
         </ClayCard>
       </div>
 
@@ -566,7 +592,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <ClayCard className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
-              <AlertTriangle className="h-4 w-4 text-[#D9822B]" />
+              <AlertTriangle aria-hidden="true" className="h-4 w-4 text-[#9A5200]" />
               Peringatan Stok Minimum
             </h2>
             <button type="button" onClick={onGoBinLoc} className="text-xs font-extrabold text-[#2E7D32]">
@@ -690,16 +716,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* Drawer Notifikasi Stok Minimum */}
       {notifOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/45 p-3 backdrop-blur-xs sm:items-center">
-          <div className="clay-card max-h-[85vh] w-full max-w-md overflow-y-auto p-5">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/45 p-3 backdrop-blur-xs sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stock-notif-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setNotifOpen(false);
+          }}
+        >
+          <div className="clay-card max-h-[85vh] w-full max-w-md overflow-y-auto p-5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#0B5E3B]">Notifikasi Stok ({totalAlertCount})</h3>
+              <h3 id="stock-notif-modal-title" className="text-base font-extrabold text-[#0B5E3B]">
+                Notifikasi Stok ({totalAlertCount})
+              </h3>
               <button
                 type="button"
+                aria-label="Tutup notifikasi stok"
                 onClick={() => setNotifOpen(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]"
+                className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]"
               >
-                <X className="h-5 w-5" />
+                <X aria-hidden="true" className="h-5 w-5" />
               </button>
             </div>
             <div className="mt-3 space-y-2">

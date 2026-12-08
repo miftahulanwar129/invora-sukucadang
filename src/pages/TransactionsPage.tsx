@@ -167,7 +167,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     () =>
       materials.map((m) => ({
         value: m.id,
-        label: `${m.code} — ${m.name}`,
+        label: `${m.code} - ${m.name}`,
         sublabel: m.unit,
         badge: m.unit,
         keywords: m.aliases.join(' '),
@@ -177,23 +177,19 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
   const rackOptions = useMemo<SearchSelectOption[]>(
     () =>
-      racks.map((r) => {
-        const sl = storlocsById.get(r.storloc_id);
-        return {
-          value: r.id,
-          label: r.code,
-          sublabel: `${r.rack_name} (${r.level}) • ${sl?.code ?? '-'}`,
-          badge: sl?.code ?? undefined,
-        };
-      }),
-    [racks, storlocsById]
+      racks.map((r) => ({
+        value: r.id,
+        label: r.code,
+        sublabel: `${r.rack_name} (${r.level})`,
+      })),
+    [racks]
   );
 
   const storlocOptions = useMemo<SearchSelectOption[]>(
     () =>
       storlocs.map((s) => ({
         value: s.id,
-        label: `${s.code} — ${s.name}`,
+        label: `${s.code} - ${s.name}`,
       })),
     [storlocs]
   );
@@ -211,7 +207,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     () =>
       plants.map((p) => ({
         value: p.code,
-        label: `${p.code} — ${p.name}`,
+        label: `${p.code} - ${p.name}`,
       })),
     [plants]
   );
@@ -224,7 +220,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         const totalRem = b.items.reduce((s, it) => s + Math.max(0, it.qty_out - it.qty_returned), 0);
         return {
           value: b.no_bonan,
-          label: `${b.no_bonan} — ${b.receiver_name}`,
+          label: `${b.no_bonan} - ${b.receiver_name}`,
           sublabel: `${b.no_spk ? `SPK: ${b.no_spk} • ` : ''}${b.items.length} jenis material`,
           badge: `Sisa ${totalRem}/${totalOut}`,
         };
@@ -243,7 +239,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         const rem = it.qty_out - it.qty_returned;
         return {
           value: `${it.material_id}::${it.rack_id}`,
-          label: `${mat?.code ?? it.material_id} — ${mat?.name ?? ''}`,
+          label: `${mat?.code ?? it.material_id} - ${mat?.name ?? ''}`,
           sublabel: `Rak Asal: ${rk?.code ?? it.rack_id} • ${storlocsById.get(it.storloc_id)?.code ?? '-'}`,
           badge: `Sisa ${rem} ${mat?.unit ?? ''}`,
         };
@@ -311,14 +307,12 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     lineId: string,
     rackId: string
   ) => {
-    const rk = racksById.get(rackId);
     setter((prev) =>
       prev.map((l) =>
         l.id === lineId
           ? {
               ...l,
               rackId,
-              storlocId: rk?.storloc_id ?? l.storlocId,
             }
           : l
       )
@@ -1055,7 +1049,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                         </div>
                         <div>
                           <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">StorLoc (Otomatis)</span>
-                          <p className="font-extrabold text-[#0B5E3B]">{sl ? `${sl.code} — ${sl.name}` : '-'}</p>
+                          <p className="font-extrabold text-[#0B5E3B]">{sl ? `${sl.code} - ${sl.name}` : '-'}</p>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold uppercase text-[#4C6B5D]">Plant (Otomatis)</span>

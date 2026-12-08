@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
 export interface SearchSelectOption {
@@ -32,7 +32,9 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const fieldId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const selected = useMemo(() => options.find((o) => o.value === value) ?? null, [options, value]);
@@ -64,23 +66,41 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   return (
     <div ref={wrapperRef} className="relative space-y-1.5">
-      {label && <label className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">{label}</label>}
+      {label && (
+        <label htmlFor={fieldId} className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">
+          {label}
+        </label>
+      )}
 
       <button
+        ref={triggerRef}
+        id={fieldId}
         type="button"
         disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={`clay-input flex w-full items-center justify-between gap-2 text-left ${
           disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
         }`}
       >
-        <span className={`truncate text-sm ${selected ? 'font-bold text-[#0B5E3B]' : 'font-medium text-[#6b8b7d]'}`}>
+        <span className={`truncate text-sm ${selected ? 'font-bold text-[#0B5E3B]' : 'font-medium text-[#4C6B5D]'}`}>
           {selected ? selected.label : placeholder}
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -89,30 +109,32 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
               {selected.badge}
             </span>
           )}
-          <ChevronDown className={`h-4 w-4 text-[#0B5E3B] transition-transform ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 text-[#0B5E3B] transition-transform ${open ? 'rotate-180' : ''}`} />
         </div>
       </button>
 
       {open && (
         <div className="clay-card absolute left-0 right-0 z-40 mt-1.5 overflow-hidden p-2.5 shadow-2xl">
           <div className="relative mb-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B5E3B]" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B5E3B]" />
             <input
               ref={searchRef}
               type="text"
+              aria-label={searchPlaceholder}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={searchPlaceholder}
-              style={{ paddingLeft: '2.25rem', paddingRight: '2.25rem' }}
-              className="clay-input min-h-[42px] py-2 text-xs"
+              style={{ paddingLeft: '2.25rem', paddingRight: '2.5rem' }}
+              className="clay-input min-h-[44px] py-2 text-xs"
             />
             {query && (
               <button
                 type="button"
+                aria-label="Hapus pencarian"
                 onClick={() => setQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#4C6B5D]"
+                className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#4C6B5D] hover:bg-[#E8F6F0]"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
           </div>

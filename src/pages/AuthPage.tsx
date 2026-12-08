@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Eye, KeyRound, Lock, Mail, Moon, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { ArrowLeft, Cloud, Eye, HardDrive, KeyRound, Lock, Mail, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { ClayButton } from '../components/clay/ClayButton';
 import { ClayCard } from '../components/clay/ClayCard';
 import { ClayInput } from '../components/clay/ClayInput';
@@ -97,14 +97,14 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#FFFFFF] px-4 py-8">
+    <main className="relative flex min-h-screen flex-col items-center justify-center bg-[#FFFFFF] px-4 py-8">
       <button
         type="button"
         onClick={toggleTheme}
         aria-label={theme === 'dark' ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
         className="fixed right-4 top-4 z-30 flex h-11 items-center gap-2 rounded-2xl bg-[#E8F6F0] px-3.5 text-xs font-extrabold text-[#0B5E3B] shadow-sm transition-transform active:scale-95"
       >
-        {theme === 'dark' ? <Sun className="h-4 w-4 text-[#FFD180]" /> : <Moon className="h-4 w-4" />}
+        {theme === 'dark' ? <Sun aria-hidden="true" className="h-4 w-4 text-[#FFD180]" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
         {theme === 'dark' ? 'Terang' : 'Gelap'}
       </button>
       <div className="w-full max-w-4xl grid gap-5 lg:grid-cols-2 lg:items-center">
@@ -114,6 +114,9 @@ export const AuthPage: React.FC = () => {
             <img
               src="/mayora-logo.png"
               alt="Logo Mayora"
+              width={80}
+              height={80}
+              fetchPriority="high"
               className="h-full w-full object-contain"
             />
           </div>
@@ -123,18 +126,22 @@ export const AuthPage: React.FC = () => {
             </p>
             <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-white">INVORA</h1>
             <p className="mt-1 text-xs font-medium text-[#D4EFE4]">
-              Inventory Management System — Gudang Sparepart
+              Inventory Management System: Gudang Sparepart
             </p>
           </div>
           <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-[#E8F6F0]">
-            <span className="h-2 w-2 rounded-full bg-[#A7D7C5]" />
+            {backendMode === 'cloudflare-d1' ? (
+              <Cloud aria-hidden="true" className="h-3.5 w-3.5 text-[#A7D7C5]" />
+            ) : (
+              <HardDrive aria-hidden="true" className="h-3.5 w-3.5 text-[#A7D7C5]" />
+            )}
             {backendMode === 'cloudflare-d1' ? 'Terhubung Cloudflare D1' : 'Mode Offline-Ready (Local Cache)'}
           </div>
 
           {import.meta.env.DEV && (
             <ClayCard variant="mint" padding="sm" className="space-y-2 text-left">
               <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#0B5E3B]">
-                <Sparkles className="h-4 w-4" />
+                <KeyRound aria-hidden="true" className="h-4 w-4" />
                 Akun Demo (Mode Development)
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-1">
@@ -346,12 +353,12 @@ export const AuthPage: React.FC = () => {
                 await enterGuestMode();
               }}
             >
-              <ShieldCheck className="h-5 w-5" />
+              <ShieldCheck aria-hidden="true" className="h-5 w-5" />
               Masuk Sebagai Guest
             </ClayButton>
           </ClayCard>
         </div>
       </div>
-    </div>
+    </main>
   );
 };

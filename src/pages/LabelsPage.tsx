@@ -3,6 +3,7 @@ import {
   CheckSquare,
   Layers,
   Lock,
+  MapPin,
   Plus,
   Printer,
   QrCode,
@@ -56,9 +57,9 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     plants,
     racks,
     labels,
+    getMaterialStockRows,
+    getMaterialTotalStock,
     createLabelsBatch,
-    deleteLabel,
-    bulkDeleteLabels,
     logoutToAuthScreen,
     notify,
     confirmAction,
@@ -114,7 +115,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     () =>
       materials.map((m) => ({
         value: m.id,
-        label: `${m.code} — ${m.name}`,
+        label: `${m.code} - ${m.name}`,
         badge: m.unit,
         keywords: m.aliases.join(' '),
       })),
@@ -135,7 +136,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     () =>
       storlocs.map((s) => ({
         value: s.id,
-        label: `${s.code} — ${s.name}`,
+        label: `${s.code} - ${s.name}`,
       })),
     [storlocs]
   );
@@ -173,67 +174,108 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
   }
 
   const chosenMaterial = materials.find((m) => m.id === materialId);
+  const chosenStockRows = useMemo(
+    () => (materialId ? getMaterialStockRows(materialId).sort((a, b) => b.stock.qty - a.stock.qty) : []),
+    [getMaterialStockRows, materialId]
+  );
+  const chosenTotalStock = useMemo(
+    () => (materialId ? getMaterialTotalStock(materialId) : 0),
+    [getMaterialTotalStock, materialId]
+  );
+  const chosenLabelRecommendations = useMemo(() => {
+    if (!materialId) return [];
+    const seen = new Set(chosenStockRows.map((row) => `${row.stock.plant_code}::${row.stock.storloc_id}::${row.stock.rack_id}`));
+    const list: { key: string; plantCode: string; storlocId: string; storlocCode: string; rackId: string; rackCode: string }[] = [];
+    for (const lbl of labels) {
+      if (lbl.material_id !== materialId || !lbl.rack_id || !lbl.rack_code) continue;
+      const key = `${lbl.plant_code}::${lbl.storloc_id}::${lbl.rack_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        key,
+        plantCode: lbl.plant_code,
+        storlocId: lbl.storloc_id,
+        storlocCode: lbl.storloc_code,
+        rackId: lbl.rack_id,
+        rackCode: lbl.rack_code,
+      });
+      if (list.length >= 4) break;
+    }
+    return list;
+  }, [chosenStockRows, labels, materialId]);
+
+  const validateLabelForm = (): { ok: true; item: CreateLabelItemInput; count: number } | { ok: false; msg: string } => {
+    if (!materialId) return { ok: false, msg: 'Kode Barang wajib dipilih.' };
+    if (!rackId) return { ok: false, msg: 'Kode Rak wajib dipilih.' };
+    if (!labelPlantCode) return { ok: false, msg: 'Plant wajib dipilih.' };
+    if (!storlocId) return { ok: false, msg: 'StorLoc wajib dipilih.' };
+    const parsedQty = Math.floor(Number(qty));
+    if (qty.trim() === '' || !Number.isFinite(parsedQty) || parsedQty < 1) {
+      return { ok: false, msg: 'Qty di Label wajib diisi minimal 1.' };
+    }
+    const count = Math.floor(Number(copies));
+    if (copies.trim() === '' || !Number.isFinite(count) || count < 1 || count > 30) {
+      return { ok: false, msg: 'Jumlah Stiker wajib diisi antara 1 sampai 30.' };
+    }
+    if (!requesterName.trim()) {
+      return { ok: false, msg: 'User / Nama Pemesan wajib diisi.' };
+    }
+    if (!notes.trim()) {
+      return { ok: false, msg: 'Keterangan wajib diisi.' };
+    }
+    return {
+      ok: true,
+      count,
+      item: {
+        materialId,
+        rackId,
+        storlocId,
+        plantCode: labelPlantCode,
+        qty: parsedQty,
+        requesterName: requesterName.trim(),
+        notes: notes.trim(),
+      },
+    };
+  };
 
   const handleAddDraft = () => {
     setFeedback(null);
-    if (!materialId) {
-      setFeedback({ ok: false, msg: 'Pilih Kode Barang terlebih dahulu.' });
+    const check = validateLabelForm();
+    if (!check.ok) {
+      setFeedback({ ok: false, msg: check.msg });
       return;
     }
-    const parsedQty = qty.trim() === '' ? 1 : Math.max(0, Math.floor(Number(qty)));
-    if (!Number.isFinite(parsedQty)) {
-      setFeedback({ ok: false, msg: 'Qty label harus berupa angka valid.' });
-      return;
-    }
-    const count = Math.max(1, Math.min(30, Math.floor(Number(copies) || 1)));
-    const effectiveStorlocId = storlocId || chosenMaterial?.default_storloc_id || storlocs[0]?.id || 'sl-mek';
 
-    const newEntries = Array.from({ length: count }, () => ({
+    const newEntries = Array.from({ length: check.count }, () => ({
       id: crypto.randomUUID(),
-      materialId,
-      rackId: rackId || undefined,
-      storlocId: effectiveStorlocId,
-      plantCode: labelPlantCode || plants[0]?.code || 'P101',
-      qty: parsedQty,
-      requesterName: requesterName.trim(),
-      notes: notes.trim(),
+      ...check.item,
     }));
 
     setDraftQueue((prev) => [...prev, ...newEntries]);
     setCopies('1');
-    setFeedback({ ok: true, msg: `${count} item label ditambahkan ke daftar sesuai kebutuhan.` });
+    setFeedback({ ok: true, msg: `${check.count} item label ditambahkan ke daftar cetak.` });
   };
 
   const handleSaveAndPreview = async () => {
     setFeedback(null);
-    const itemsToProcess: CreateLabelItemInput[] =
-      draftQueue.length > 0
-        ? draftQueue.map(({ materialId: mId, rackId: rId, storlocId: sId, plantCode: pCode, qty: q, requesterName: req, notes: n }) => ({
-            materialId: mId,
-            rackId: rId,
-            storlocId: sId,
-            plantCode: pCode || labelPlantCode || plants[0]?.code || 'P101',
-            qty: q,
-            requesterName: req,
-            notes: n,
-          }))
-        : materialId
-          ? [
-              {
-                materialId,
-                rackId: rackId || undefined,
-                storlocId: storlocId || chosenMaterial?.default_storloc_id || storlocs[0]?.id || 'sl-mek',
-                plantCode: labelPlantCode || plants[0]?.code || 'P101',
-                qty: qty.trim() === '' ? 1 : Math.max(0, Math.floor(Number(qty) || 0)),
-                requesterName: requesterName.trim(),
-                notes: notes.trim(),
-              },
-            ]
-          : [];
-
-    if (itemsToProcess.length === 0) {
-      setFeedback({ ok: false, msg: 'Pilih Kode Barang atau tambahkan minimal 1 label ke daftar cetak.' });
-      return;
+    let itemsToProcess: CreateLabelItemInput[] = [];
+    if (draftQueue.length > 0) {
+      itemsToProcess = draftQueue.map(({ materialId: mId, rackId: rId, storlocId: sId, plantCode: pCode, qty: q, requesterName: req, notes: n }) => ({
+        materialId: mId,
+        rackId: rId,
+        storlocId: sId,
+        plantCode: pCode || labelPlantCode || plants[0]?.code || 'P101',
+        qty: q,
+        requesterName: req,
+        notes: n,
+      }));
+    } else {
+      const check = validateLabelForm();
+      if (!check.ok) {
+        setFeedback({ ok: false, msg: check.msg });
+        return;
+      }
+      itemsToProcess = Array.from({ length: check.count }, () => ({ ...check.item }));
     }
 
     const ok = await confirmAction({
@@ -260,7 +302,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     previewSeededRef.current = true;
     setPreviewItems((prev) => [...newInstances, ...prev]);
     setDraftQueue([]);
-    setFeedback({ ok: true, msg: `${res.labels.length} stiker Label 103 (64×32 mm • 3×4) ditambahkan ke pratinjau.` });
+    setFeedback({ ok: true, msg: `${res.labels.length} stiker Label 103 (63×31 mm • 3×4) ditambahkan ke pratinjau.` });
   };
 
   const handleDuplicatePreview = (item: PreviewLabelInstance) => {
@@ -312,42 +354,31 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
 
   const handleDeletePreviewItem = async (item: PreviewLabelInstance) => {
     const ok = await confirmAction({
-      title: 'Konfirmasi Hapus Label',
-      message: `Apakah Anda yakin ingin menghapus label ${item.label.material_code} (${item.label.material_name})?`,
-      confirmLabel: 'Ya, Hapus',
+      title: 'Hapus dari Pratinjau',
+      message: `Keluarkan label ${item.label.material_code} (${item.label.material_name}) dari daftar pratinjau? Data QR di database tetap tersimpan agar stiker yang sudah dicetak tetap dapat di-scan.`,
+      confirmLabel: 'Ya, Keluarkan',
       danger: true,
     });
     if (!ok) return;
-    const remaining = previewItems.filter((p) => p.instanceId !== item.instanceId);
-    setPreviewItems(remaining);
+    setPreviewItems((prev) => prev.filter((p) => p.instanceId !== item.instanceId));
     setSelectedPreviewIds((prev) => prev.filter((id) => id !== item.instanceId));
-    const stillUsedInPreview = remaining.some((p) => p.label.id === item.label.id);
-    if (!stillUsedInPreview) {
-      await deleteLabel(item.label.id);
-    }
+    setFeedback({ ok: true, msg: `Stiker ${item.label.material_code} dihapus dari pratinjau (QR tetap aktif untuk scan).` });
   };
 
   const handleBulkDeleteSelected = async () => {
     if (selectedPreviewIds.length === 0) return;
     const ok = await confirmAction({
-      title: 'Konfirmasi Hapus Massal Label',
-      message: `Apakah Anda yakin ingin menghapus ${selectedPreviewIds.length} label yang ditandai?`,
-      confirmLabel: 'Ya, Hapus Semua',
+      title: 'Hapus Terpilih dari Pratinjau',
+      message: `Keluarkan ${selectedPreviewIds.length} label yang ditandai dari daftar pratinjau? Data QR di database tetap tersimpan agar stiker yang sudah dicetak tetap dapat di-scan.`,
+      confirmLabel: 'Ya, Keluarkan Semua',
       danger: true,
     });
     if (!ok) return;
     const selectedSet = new Set(selectedPreviewIds);
-    const removed = previewItems.filter((p) => selectedSet.has(p.instanceId));
-    const remaining = previewItems.filter((p) => !selectedSet.has(p.instanceId));
-    setPreviewItems(remaining);
+    const removedCount = previewItems.filter((p) => selectedSet.has(p.instanceId)).length;
+    setPreviewItems((prev) => prev.filter((p) => !selectedSet.has(p.instanceId)));
     setSelectedPreviewIds([]);
-
-    const remainingDbIds = new Set(remaining.map((p) => p.label.id));
-    const dbIdsToDelete = Array.from(new Set(removed.map((p) => p.label.id).filter((id) => !remainingDbIds.has(id))));
-    if (dbIdsToDelete.length > 0) {
-      await bulkDeleteLabels(dbIdsToDelete);
-    }
-    setFeedback({ ok: true, msg: `${removed.length} stiker label dihapus dari pratinjau.` });
+    setFeedback({ ok: true, msg: `${removedCount} stiker label dihapus dari pratinjau (QR tetap aktif untuk scan).` });
   };
 
   const handleConfirmPrint = async (labelDesc: string) => {
@@ -442,49 +473,154 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                 options={materialOptions}
                 onChange={(val) => {
                   setMaterialId(val);
+                  const mat = materials.find((m) => m.id === val);
+                  const topRow = getMaterialStockRows(val).sort((a, b) => b.stock.qty - a.stock.qty)[0];
+                  if (topRow) {
+                    setRackId(topRow.stock.rack_id);
+                    setStorlocId(topRow.stock.storloc_id);
+                    setLabelPlantCode(topRow.stock.plant_code);
+                  } else if (mat) {
+                    setRackId('');
+                    setStorlocId(mat.default_storloc_id);
+                    setLabelPlantCode(mat.plant_code);
+                  }
                 }}
               />
               <ClaySearchSelect
-                label="Rak / BIN Loc (Opsional)"
-                placeholder="Opsional — pilih rak..."
+                label="Kode Rak (Wajib)"
+                placeholder="Pilih Kode Rak..."
                 value={rackId}
                 options={rackOptions}
                 onChange={(val) => {
                   setRackId(val);
-                  const rk = racks.find((r) => r.id === val);
-                  if (rk) setStorlocId(rk.storloc_id);
                 }}
               />
             </div>
 
+            {chosenMaterial && (
+              <div className="space-y-2.5 rounded-2xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5 text-xs text-[#0B5E3B]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-extrabold">
+                      <span className="font-mono">{chosenMaterial.code}</span> - {chosenMaterial.name}
+                    </p>
+                    <p className="text-[11px] text-[#4C6B5D]">
+                      Operator: <strong>{currentUser.name} ({currentUser.nik})</strong>
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#0B5E3B] px-3 py-1 text-[11px] font-extrabold text-white">
+                    Total Stok Saat Ini: {chosenTotalStock} {chosenMaterial.unit}
+                  </span>
+                </div>
+
+                {(chosenStockRows.length > 0 || chosenLabelRecommendations.length > 0) ? (
+                  <div className="space-y-1.5">
+                    <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                      <MapPin className="h-3.5 w-3.5" />
+                      Lokasi Tersimpan &amp; Rekomendasi Kode Rak (Klik untuk pilih)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {chosenStockRows.map(({ stock, rack, storloc }) => {
+                        const active =
+                          rackId === stock.rack_id &&
+                          storlocId === stock.storloc_id &&
+                          labelPlantCode === stock.plant_code;
+                        return (
+                          <button
+                            key={stock.id}
+                            type="button"
+                            onClick={() => {
+                              setRackId(stock.rack_id);
+                              setStorlocId(stock.storloc_id);
+                              setLabelPlantCode(stock.plant_code);
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition-all active:scale-95 ${
+                              active
+                                ? 'border-[#0B5E3B] bg-[#0B5E3B] text-white shadow-xs'
+                                : 'border-[#A7D7C5] bg-white text-[#0B5E3B] hover:bg-[#E8F6F0]'
+                            }`}
+                          >
+                            <span className="font-mono">Rak {rack?.code ?? '-'}</span>
+                            <span className="opacity-75">•</span>
+                            <span>{storloc?.code ?? '-'}</span>
+                            <span className="opacity-75">•</span>
+                            <span>{stock.plant_code}</span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+                                active ? 'bg-white/20 text-white' : 'bg-[#E8F6F0] text-[#0B5E3B]'
+                              }`}
+                            >
+                              Stok: {stock.qty} {chosenMaterial.unit}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {chosenLabelRecommendations.map((rec) => {
+                        const active =
+                          rackId === rec.rackId &&
+                          storlocId === rec.storlocId &&
+                          labelPlantCode === rec.plantCode;
+                        return (
+                          <button
+                            key={rec.key}
+                            type="button"
+                            onClick={() => {
+                              setRackId(rec.rackId);
+                              setStorlocId(rec.storlocId);
+                              setLabelPlantCode(rec.plantCode);
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-all active:scale-95 ${
+                              active
+                                ? 'border-[#0B5E3B] bg-[#0B5E3B] text-white shadow-xs'
+                                : 'border-dashed border-[#A7D7C5] bg-white text-[#4C6B5D] hover:bg-[#E8F6F0] hover:text-[#0B5E3B]'
+                            }`}
+                          >
+                            <span className="font-mono">Rak {rec.rackCode}</span>
+                            <span>• {rec.storlocCode}</span>
+                            <span>• {rec.plantCode}</span>
+                            <span className="text-[10px] opacity-80">(Riwayat Label)</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] font-semibold text-[#7A4B00]">
+                    Barang ini belum memiliki lokasi stok tersimpan. Silakan pilih Kode Rak dan StorLoc di bawah.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <ClaySelect
-                label="Plant"
+                label="Plant (Wajib)"
                 value={labelPlantCode}
                 onChange={(e) => setLabelPlantCode(e.target.value)}
               >
                 {plants.map((p) => (
                   <option key={p.code} value={p.code}>
-                    {p.code} — {p.name}
+                    {p.code} - {p.name}
                   </option>
                 ))}
               </ClaySelect>
               <ClaySearchSelect
-                label="StorLoc (Opsional)"
+                label="StorLoc (Wajib)"
+                placeholder="Pilih StorLoc..."
                 value={storlocId}
                 options={storlocOptions}
                 onChange={setStorlocId}
               />
               <ClayInput
-                label="Qty di Label (Opsional)"
+                label="Qty di Label (Wajib)"
                 type="number"
-                min={0}
-                placeholder="Default: 1"
+                min={1}
+                placeholder="Minimal 1"
                 value={qty}
                 onChange={(e) => setQty(e.target.value)}
               />
               <ClayInput
-                label="Jumlah Stiker (Salinan)"
+                label="Jumlah Stiker / Salinan (Wajib)"
                 type="number"
                 min={1}
                 max={30}
@@ -493,27 +629,16 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
               />
             </div>
 
-            {chosenMaterial && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#E8F6F0] px-3.5 py-2.5 text-xs text-[#0B5E3B]">
-                <span>
-                  Barang: <strong className="font-mono">{chosenMaterial.code}</strong> — {chosenMaterial.name}
-                </span>
-                <span>
-                  Operator: <strong>{currentUser.name} ({currentUser.nik})</strong>
-                </span>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <ClayInput
-                label="User / Nama Pemesan (Opsional)"
-                placeholder="Kosongkan jika tidak perlu..."
+                label="User / Nama Pemesan (Wajib)"
+                placeholder="Masukkan nama user / pemesan..."
                 value={requesterName}
                 onChange={(e) => setRequesterName(e.target.value)}
               />
               <ClayInput
-                label="Keterangan (Opsional)"
-                placeholder="Kosongkan jika tidak perlu..."
+                label="Keterangan (Wajib)"
+                placeholder="Masukkan keterangan label..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
@@ -543,7 +668,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                     >
                       <div>
                         <p className="font-extrabold text-[#0B5E3B]">
-                          {mat?.code} — {mat?.name}
+                          {mat?.code} - {mat?.name}
                         </p>
                         <p className="text-[#4C6B5D]">
                           {sl?.code ?? '-'} • Qty: {item.qty ?? 1}
@@ -555,9 +680,9 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                         type="button"
                         onClick={() => setDraftQueue((prev) => prev.filter((x) => x.id !== item.id))}
                         aria-label={`Hapus antrean ${mat?.code ?? item.materialId}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828]"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />
                       </button>
                     </div>
                   );
@@ -579,7 +704,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
             <ClaySelect label="Pilih Plant" value={rackPlantCode} onChange={(e) => setRackPlantCode(e.target.value)}>
               {plants.map((p) => (
                 <option key={p.code} value={p.code}>
-                  {p.code} — {p.name}
+                  {p.code} - {p.name}
                 </option>
               ))}
             </ClaySelect>
@@ -647,7 +772,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                     Pratinjau Stiker Label Material ({previewItems.length})
                   </h2>
                   <span className="mt-0.5 inline-block rounded-full bg-[#E8F6F0] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0B5E3B]">
-                    Label 103 (64 × 32 mm • 3 Kolom × 4 Baris • Landscape)
+                    Label 103 (63 × 31 mm • 3 Kolom × 4 Baris • A4)
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -686,9 +811,9 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                       type="button"
                       onClick={() => setQuickAddOpen(false)}
                       aria-label="Tutup tambah cepat"
-                      className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5FBF8] text-[#0B5E3B]"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#F5FBF8] text-[#0B5E3B]"
                     >
-                      <X className="h-4 w-4" />
+                      <X aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </div>
                 </ClayCard>
@@ -700,12 +825,12 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                     <button
                       type="button"
                       onClick={toggleSelectAllPreview}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-white px-3 py-1 font-extrabold text-[#0B5E3B] shadow-2xs"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white px-3 py-1 font-extrabold text-[#0B5E3B] shadow-2xs"
                     >
                       {allPreviewSelected ? (
-                        <CheckSquare className="h-4 w-4 text-[#2E7D32]" />
+                        <CheckSquare aria-hidden="true" className="h-4 w-4 text-[#2E7D32]" />
                       ) : (
-                        <Square className="h-4 w-4" />
+                        <Square aria-hidden="true" className="h-4 w-4" />
                       )}
                       {allPreviewSelected ? 'Batal Tandai' : 'Tandai Semua'}
                     </button>
@@ -717,7 +842,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                         <button
                           type="button"
                           onClick={() => setSelectedPreviewIds([])}
-                          className="rounded-xl bg-white/80 px-2.5 py-1 text-[11px] font-bold text-[#4C6B5D]"
+                          className="min-h-[44px] rounded-xl bg-white/80 px-3 py-1 text-[11px] font-bold text-[#4C6B5D]"
                         >
                           Reset
                         </button>
@@ -782,25 +907,25 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                   return (
                     <div key={item.instanceId} className={`label-103-wrapper ${hideWhenPrinting ? 'no-print' : ''}`}>
                       {/* Toolbar Stiker: Tandai, +1 Salinan, & Hapus */}
-                      <div className="no-print flex w-[64mm] items-center justify-between gap-1 rounded-xl bg-[#F5FBF8] px-1.5 py-1 text-[10px]">
+                      <div className="no-print flex w-[63mm] items-center justify-between gap-1 rounded-xl bg-[#F5FBF8] px-1.5 py-1 text-[10px]">
                         <button
                           type="button"
                           onClick={() => togglePreviewSelection(item.instanceId)}
                           aria-label={`Tandai ${lbl.material_code}`}
                           aria-pressed={checked}
-                          className={`inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 font-extrabold transition-colors ${
+                          className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1 font-extrabold transition-colors ${
                             checked ? 'bg-[#2E7D32] text-white' : 'bg-white text-[#0B5E3B] border border-[#A7D7C5]'
                           }`}
                         >
-                          {checked ? <CheckSquare className="h-3 w-3" /> : <Square className="h-3 w-3" />}
+                          {checked ? <CheckSquare aria-hidden="true" className="h-3.5 w-3.5" /> : <Square aria-hidden="true" className="h-3.5 w-3.5" />}
                           Tandai
                         </button>
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => handleDuplicatePreview(item)}
                             aria-label={`Tambah salinan ${lbl.material_code}`}
-                            className="inline-flex items-center rounded-lg bg-[#E8F6F0] px-1.5 py-0.5 font-extrabold text-[#0B5E3B]"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-[#E8F6F0] px-2 py-1 font-extrabold text-[#0B5E3B]"
                           >
                             +1
                           </button>
@@ -808,14 +933,14 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                             type="button"
                             onClick={() => void handleDeletePreviewItem(item)}
                             aria-label={`Hapus ${lbl.material_code}`}
-                            className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#FDECEC] text-[#C62828]"
+                            className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#FDECEC] text-[#C62828]"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 aria-hidden="true" className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
 
-                      {/* Stiker Label 103 (64 x 32 mm landscape, 3 kolom x 4 baris) */}
+                      {/* Stiker Label 103 (63 x 31 mm landscape, 3 kolom x 4 baris) */}
                       <div
                         className={`label-103-card ${
                           checked ? 'ring-2 ring-[#2E7D32]' : ''

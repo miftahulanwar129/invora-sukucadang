@@ -63,10 +63,10 @@ const GUIDE_SECTIONS = [
   },
   {
     id: 'label',
-    title: '4. Cetak Label 103 (64 × 32 mm) & Scan QR',
+    title: '4. Cetak Label 103 (63 × 31 mm) & Scan QR',
     steps: [
       'Pada tab Label Material, pilih Kode Barang dan isi field lainnya sesuai kebutuhan (opsional), lalu klik Tambah ke Daftar atau Simpan & Tambah ke Pratinjau.',
-      'Pratinjau Label 103 tersusun 3 kolom × 4 baris (landscape 64 × 32 mm) dengan titik/badge Plant & StorLoc terpisah sesuai warnanya.',
+      'Pratinjau Label 103 tersusun 3 kolom × 4 baris (landscape 63 × 31 mm di kertas A4) dengan titik/badge Plant & StorLoc terpisah sesuai warnanya.',
       'Gunakan tombol Tandai, +1, Tambah Label, atau Hapus di pratinjau sebelum klik Cetak Label 103.',
     ],
   },

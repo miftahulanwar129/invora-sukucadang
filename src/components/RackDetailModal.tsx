@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Layers, MapPin, Printer, X } from 'lucide-react';
 import { useInvora } from '../lib/store';
 import type { Rack } from '../types/invora';
@@ -13,27 +13,40 @@ interface RackDetailModalProps {
 }
 
 export const RackDetailModal: React.FC<RackDetailModalProps> = ({ rack, onClose, onSelectMaterial }) => {
-  const { storlocs, getRackContents } = useInvora();
+  const { getRackContents } = useInvora();
+
+  useEffect(() => {
+    if (!rack) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, rack]);
 
   if (!rack) return null;
 
-  const storloc = storlocs.find((s) => s.id === rack.storloc_id);
   const contents = getRackContents(rack.id);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/45 p-3 backdrop-blur-xs sm:items-center">
-      <div className="clay-card max-h-[90vh] w-full max-w-lg overflow-y-auto p-5">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/45 p-3 backdrop-blur-xs sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rack-detail-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="clay-card max-h-[90vh] w-full max-w-lg overflow-y-auto p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="inline-block rounded-full bg-[#0B5E3B] px-3 py-1 font-mono text-xs font-extrabold text-white">
               BIN: {rack.code}
             </span>
-            <h3 className="mt-1.5 text-lg font-extrabold text-[#0B5E3B]">
-              {rack.rack_name} — {rack.level}
+            <h3 id="rack-detail-title" className="mt-1.5 text-lg font-extrabold text-[#0B5E3B]">
+              {rack.rack_name} ({rack.level})
             </h3>
-            <p className="text-xs font-semibold text-[#4C6B5D]">
-              {storloc?.code ?? '-'} • {storloc?.name ?? '-'}
-            </p>
           </div>
           <button
             type="button"
@@ -41,7 +54,7 @@ export const RackDetailModal: React.FC<RackDetailModalProps> = ({ rack, onClose,
             aria-label="Tutup detail rak"
             className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E8F6F0] text-[#0B5E3B]"
           >
-            <X className="h-5 w-5" />
+            <X aria-hidden="true" className="h-5 w-5" />
           </button>
         </div>
 

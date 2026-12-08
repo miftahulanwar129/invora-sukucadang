@@ -20,15 +20,18 @@ const LabelsPage = lazy(() => import('./pages/LabelsPage').then((m) => ({ defaul
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })));
 
 const PageSkeleton: React.FC = () => (
-  <div className="space-y-4 animate-pulse">
-    <div className="clay-card h-24 w-full" />
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div className="clay-card h-20" />
-      <div className="clay-card h-20" />
-      <div className="clay-card h-20" />
-      <div className="clay-card h-20" />
+  <div role="status" aria-live="polite" className="space-y-4">
+    <p className="text-xs font-bold text-[#4C6B5D]">Memuat halaman...</p>
+    <div className="space-y-4 animate-pulse" aria-hidden="true">
+      <div className="clay-card h-24 w-full" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="clay-card h-20" />
+        <div className="clay-card h-20" />
+        <div className="clay-card h-20" />
+        <div className="clay-card h-20" />
+      </div>
+      <div className="clay-card h-56 w-full" />
     </div>
-    <div className="clay-card h-56 w-full" />
   </div>
 );
 
@@ -242,9 +245,9 @@ const InvoraShell: React.FC = () => {
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-[#E8F6F0] px-2.5 text-[11px] font-extrabold text-[#0B5E3B] active:scale-95"
+            className="flex h-11 items-center gap-1.5 rounded-xl bg-[#E8F6F0] px-3 text-xs font-extrabold text-[#0B5E3B] active:scale-95"
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4 text-[#FFD180]" /> : <Moon className="h-4 w-4" />}
+            {theme === 'dark' ? <Sun aria-hidden="true" className="h-4 w-4 text-[#FFD180]" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
             {theme === 'dark' ? 'Terang' : 'Gelap'}
           </button>
         </div>

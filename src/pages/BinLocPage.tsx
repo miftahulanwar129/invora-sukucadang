@@ -217,7 +217,7 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
             <option value="all">Semua StorLoc</option>
             {storlocs.map((sl) => (
               <option key={sl.id} value={sl.id}>
-                {sl.code} — {sl.name}
+                {sl.code} - {sl.name}
               </option>
             ))}
           </ClaySelect>
@@ -237,7 +237,7 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
                 key={r.id}
                 type="button"
                 onClick={() => (r.materialId ? onOpenMaterial(r.materialId) : setQuery(r.query))}
-                className="rounded-full bg-[#E8F6F0] px-3 py-1 text-xs font-bold text-[#0B5E3B] active:scale-95"
+                className="min-h-[44px] rounded-full bg-[#E8F6F0] px-3.5 py-2 text-xs font-bold text-[#0B5E3B] active:scale-95"
               >
                 {r.query}
               </button>
@@ -281,7 +281,7 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
                     <StatusBadge status={health} qty={total} unit={mat.unit} />
                   </div>
 
-                  {/* Stok Jalur per (Kode Barang, StorLoc, Plant) — warna badge diperjelas */}
+                  {/* Stok Jalur per (Kode Barang, StorLoc, Plant): warna badge diperjelas */}
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {jalurs.length === 0 ? (
                       <span className="rounded-xl border border-[#F7B7B7] bg-[#FDECEC] px-2.5 py-1 text-[11px] font-bold text-[#8B1A1A]">
@@ -328,7 +328,6 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {filteredRacks.map((rack) => {
-            const storloc = storlocs.find((s) => s.id === rack.storloc_id);
             const contents = getRackContents(rack.id);
             return (
               <button
@@ -344,12 +343,6 @@ export const BinLocPage: React.FC<BinLocPageProps> = ({ onOpenMaterial, onOpenRa
                     </span>
                     <h3 className="mt-2 text-base font-extrabold text-[#0B5E3B]">{rack.rack_name}</h3>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#4C6B5D]">
-                      <span
-                        className="rounded-md px-2 py-0.5 font-mono text-[10px] font-black text-white shadow-2xs"
-                        style={{ backgroundColor: storloc?.color || '#2E7D32' }}
-                      >
-                        {storloc?.code ?? '-'}
-                      </span>
                       <span>{rack.level}</span>
                     </div>
                   </div>

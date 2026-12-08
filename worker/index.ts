@@ -219,7 +219,15 @@ app.get('/api/snapshot', async (c) => {
         'SELECT id, code, name, unit, aliases_json, category_id, plant_code, default_storloc_id, min_stock, max_stock, is_active FROM materials WHERE is_active = 1 ORDER BY code'
       )
       .all<MaterialRow>(),
-    db.prepare('SELECT id, material_id, storloc_id, rack_id, plant_code, qty, updated_at FROM stocks').all<StockRecord>(),
+    db
+      .prepare(
+        `SELECT s.id, s.material_id, s.storloc_id, s.rack_id, s.plant_code, s.qty, s.updated_at
+         FROM stocks s
+         INNER JOIN materials m ON m.id = s.material_id AND m.is_active = 1
+         INNER JOIN racks r ON r.id = s.rack_id AND r.is_active = 1
+         INNER JOIN storlocs sl ON sl.id = s.storloc_id AND sl.is_active = 1`
+      )
+      .all<StockRecord>(),
     canSeeUsers
       ? db.prepare('SELECT nik, name, role, email, page_permissions_json, is_active, created_at FROM users WHERE is_active = 1 ORDER BY nik').all<UserDbRow>()
       : Promise.resolve({ results: [] as UserDbRow[] }),

@@ -54,11 +54,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         key={id}
         type="button"
         onClick={() => onSelectTab(id)}
-        className={`flex min-h-[40px] sm:min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 sm:py-1.5 transition-all active:scale-95 ${
+        className={`flex min-h-[44px] sm:min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 sm:py-1.5 transition-all active:scale-95 ${
           active ? 'bg-[#E8F6F0] text-[#0B5E3B]' : 'text-[#4C6B5D] hover:text-[#0B5E3B]'
         }`}
       >
-        <span className={active ? 'text-[#0B5E3B]' : 'text-[#4C6B5D]'}>{icon}</span>
+        <span aria-hidden="true" className={active ? 'text-[#0B5E3B]' : 'text-[#4C6B5D]'}>{icon}</span>
         <span className={`text-[10px] sm:text-[11px] leading-tight ${active ? 'font-extrabold text-[#0B5E3B]' : 'font-semibold'}`}>
           {label}
         </span>
@@ -139,10 +139,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-              className="mt-3 flex min-h-[40px] w-full items-center justify-between rounded-2xl bg-[#E8F6F0] px-3.5 py-2 text-xs font-extrabold text-[#0B5E3B] transition-all active:scale-97"
+              className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-2xl bg-[#E8F6F0] px-3.5 py-2 text-xs font-extrabold text-[#0B5E3B] transition-all active:scale-97"
             >
               <span className="flex items-center gap-2">
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-[#FFD180]" /> : <Moon className="h-4 w-4" />}
+                {theme === 'dark' ? <Sun aria-hidden="true" className="h-4 w-4 text-[#FFD180]" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
                 {theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
               </span>
               <span className="rounded-full bg-[#0B5E3B] px-2 py-0.5 text-[10px] font-bold text-white">
@@ -164,7 +164,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
           <div className="-mt-5 sm:-mt-7 flex flex-col items-center px-1">
             <button type="button" onClick={onOpenScan} aria-label="Scan Barcode atau QR" className="clay-scan-fab">
-              <QrCode className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={2.6} />
+              <QrCode aria-hidden="true" className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={2.6} />
               <span className="text-[9px] sm:text-[10px] font-extrabold leading-none tracking-wide">SCAN</span>
             </button>
           </div>

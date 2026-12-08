@@ -205,7 +205,7 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
                           style={{ backgroundColor: storloc.color }}
                         />
                       )}
-                      {storloc?.code ?? '-'} — {storloc?.name ?? '-'} ({stock.plant_code})
+                      {storloc?.code ?? '-'} - {storloc?.name ?? '-'} ({stock.plant_code})
                     </p>
                   </div>
                   <div className="text-right">

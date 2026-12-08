@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { Barcode, Camera, Keyboard, Layers, PackageSearch, QrCode, Sparkles, Tag, X } from 'lucide-react';
+import { Barcode, Camera, Keyboard, Layers, PackageSearch, QrCode, Tag, X } from 'lucide-react';
 import { useInvora, type ScanResult } from '../lib/store';
 import { ClayButton } from './clay/ClayButton';
 import { ClayCard } from './clay/ClayCard';
@@ -127,6 +127,15 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
     };
   }, [open, mode]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, open]);
+
   if (!open) return null;
 
   const sampleLabel1 = labels.find((l) => l.qr_token === 'INVORA:LBL:LBL-DEMO-001') ?? labels[0];
@@ -138,15 +147,23 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const sampleMatCode = materials[0]?.code ?? 'SP-BRG-6205';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/55 p-3 backdrop-blur-xs sm:items-center">
-      <div className="clay-card max-h-[92vh] w-full max-w-lg overflow-y-auto p-5">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#072E1E]/55 p-3 backdrop-blur-xs sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="scanner-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="clay-card max-h-[92vh] w-full max-w-lg overflow-y-auto p-5 shadow-2xl">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0B5E3B] text-white">
-              <QrCode className="h-6 w-6" />
+              <QrCode aria-hidden="true" className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-[#0B5E3B]">{title}</h3>
+              <h3 id="scanner-modal-title" className="text-base font-extrabold text-[#0B5E3B]">{title}</h3>
               <p className="text-xs text-[#4C6B5D]">
                 {pickMode === 'label'
                   ? 'Scan Label Material QR untuk mengisi form otomatis'
@@ -214,7 +231,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
 
         <div className="mt-4 rounded-2xl bg-[#F5FBF8] p-3">
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#0B5E3B]">
-            <Sparkles className="h-3.5 w-3.5" />
+            <QrCode aria-hidden="true" className="h-3.5 w-3.5" />
             Simulasi Scan Cepat (Demo)
           </p>
           <div className="flex flex-wrap gap-2">

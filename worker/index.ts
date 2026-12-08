@@ -2229,7 +2229,12 @@ app.post('/api/db/materials', async (c) => {
   }
 
   const aliases = Array.isArray(body.aliases) ? body.aliases : [];
-  const catId = body.category_id || 'cat-1';
+  const catId = (body.category_id ?? '').trim();
+  if (catId === '') {
+    await c.env.ALPA1.prepare(
+      "INSERT OR IGNORE INTO categories (id, name, color, is_active) VALUES ('', 'Tanpa Kategori', '#4C6B5D', 0)"
+    ).run();
+  }
   const [fallbackPlant, fallbackStorloc] = await Promise.all([
     c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>(),
     c.env.ALPA1.prepare('SELECT id FROM storlocs WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ id: string }>(),
@@ -2316,7 +2321,12 @@ app.put('/api/db/materials/:id', async (c) => {
   if (dup) return c.json({ error: `Kode barang "${code}" sudah dipakai barang lain.` }, 409);
 
   const aliases = Array.isArray(body.aliases) ? body.aliases : [];
-  const catId = body.category_id || 'cat-1';
+  const catId = (body.category_id ?? '').trim();
+  if (catId === '') {
+    await c.env.ALPA1.prepare(
+      "INSERT OR IGNORE INTO categories (id, name, color, is_active) VALUES ('', 'Tanpa Kategori', '#4C6B5D', 0)"
+    ).run();
+  }
   const [fallbackPlant, fallbackStorloc] = await Promise.all([
     c.env.ALPA1.prepare('SELECT code FROM plants WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ code: string }>(),
     c.env.ALPA1.prepare('SELECT id FROM storlocs WHERE is_active = 1 ORDER BY code LIMIT 1').first<{ id: string }>(),
@@ -2346,6 +2356,7 @@ app.post('/api/db/materials/import', async (c) => {
     (await c.env.ALPA1.prepare('SELECT UPPER(code) as code FROM materials').all<{ code: string }>()).results.map((r) => r.code)
   );
 
+  let needsEmptyCategory = false;
   for (const r of body.rows) {
     const code = (r.code ?? '').trim().toUpperCase();
     const name = (r.name ?? '').trim();
@@ -2356,6 +2367,8 @@ app.post('/api/db/materials/import', async (c) => {
       skipped += 1;
       continue;
     }
+    const catId = (r.category_id ?? '').trim();
+    if (catId === '') needsEmptyCategory = true;
     existingCodes.add(code);
     inserted += 1;
     stmts.push(
@@ -2367,13 +2380,18 @@ app.post('/api/db/materials/import', async (c) => {
         name,
         unit,
         JSON.stringify(Array.isArray(r.aliases) ? r.aliases : []),
-        r.category_id || 'cat-1',
+        catId,
         r.plant_code || 'P101',
         r.default_storloc_id || 'sl-mek',
         minStock,
         maxStock
       )
     );
+  }
+  if (needsEmptyCategory) {
+    await c.env.ALPA1.prepare(
+      "INSERT OR IGNORE INTO categories (id, name, color, is_active) VALUES ('', 'Tanpa Kategori', '#4C6B5D', 0)"
+    ).run();
   }
   if (stmts.length > 0) await c.env.ALPA1.batch(stmts);
   return c.json({ ok: true, inserted, skipped });

@@ -117,7 +117,7 @@ export const DatabasePage: React.FC = () => {
   const [matName, setMatName] = useState('');
   const [matUnit, setMatUnit] = useState('PCS');
   const [matAliases, setMatAliases] = useState('');
-  const [matCatId, setMatCatId] = useState(categories[0]?.id ?? 'cat-1');
+  const [matCatId, setMatCatId] = useState('');
   const [matMin, setMatMin] = useState('');
   const [matMax, setMatMax] = useState('');
 
@@ -195,7 +195,7 @@ export const DatabasePage: React.FC = () => {
     setMatName('');
     setMatUnit('PCS');
     setMatAliases('');
-    setMatCatId(categories[0]?.id ?? 'cat-1');
+    setMatCatId('');
     setMatMin('');
     setMatMax('');
 
@@ -326,7 +326,7 @@ export const DatabasePage: React.FC = () => {
             name: String(r.name ?? r.nama_barang ?? r.Nama ?? ''),
             unit: String(r.unit ?? r.satuan ?? r.Satuan ?? 'PCS'),
             aliases: String(r.aliases ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-            category_id: String(r.category_id ?? categories[0]?.id ?? 'cat-1'),
+            category_id: String(r.category_id ?? '').trim(),
             min_stock: parseLimitInput(r.min_stock ?? r.stok_min),
             max_stock: parseLimitInput(r.max_stock ?? r.stok_max),
           }))
@@ -673,7 +673,8 @@ export const DatabasePage: React.FC = () => {
                   onChange={(e) => setMatMax(e.target.value)}
                 />
               </div>
-              <ClaySelect label="Kategori" value={matCatId} onChange={(e) => setMatCatId(e.target.value)}>
+              <ClaySelect label="Kategori (Opsional)" value={matCatId} onChange={(e) => setMatCatId(e.target.value)}>
+                <option value="">-- Tanpa Kategori --</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -1321,7 +1322,7 @@ export const DatabasePage: React.FC = () => {
                           setMatName(m.name);
                           setMatUnit(m.unit);
                           setMatAliases(m.aliases.join(', '));
-                          setMatCatId(m.category_id);
+                          setMatCatId(m.category_id ?? '');
                           setMatMin(m.min_stock !== null && m.min_stock !== undefined ? String(m.min_stock) : '');
                           setMatMax(m.max_stock !== null && m.max_stock !== undefined ? String(m.max_stock) : '');
                           setFeedback(null);

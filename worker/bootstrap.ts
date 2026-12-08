@@ -76,7 +76,7 @@ const ALPA1_DDL = [
     name TEXT NOT NULL,
     unit TEXT NOT NULL DEFAULT 'PCS',
     aliases_json TEXT NOT NULL DEFAULT '[]',
-    category_id TEXT NOT NULL,
+    category_id TEXT NOT NULL DEFAULT '',
     plant_code TEXT NOT NULL,
     default_storloc_id TEXT NOT NULL,
     min_stock INTEGER DEFAULT NULL,

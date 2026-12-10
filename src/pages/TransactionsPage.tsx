@@ -5,14 +5,18 @@ import {
   ClipboardList,
   History,
   Lock,
+  Pencil,
   Plus,
   QrCode,
   RotateCcw,
+  Search,
   ShieldAlert,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { ScannerModal } from '../components/ScannerModal';
+import { OfflineQueuePanel } from '../components/OfflineQueuePanel';
 import { ClayButton } from '../components/clay/ClayButton';
 import { ClayCard } from '../components/clay/ClayCard';
 import { ClayInput, ClayTextarea } from '../components/clay/ClayInput';
@@ -32,9 +36,11 @@ interface LineDraft {
   storlocId: string;
   plantCode: string;
   qty: string;
+  bonanItemId?: string;
+  qtyReturned?: number;
 }
 
-const makeEmptyLine = (defaultPlant = 'P101'): LineDraft => ({
+const makeEmptyLine = (defaultPlant = ''): LineDraft => ({
   id: crypto.randomUUID(),
   materialId: '',
   rackId: '',
@@ -62,6 +68,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     getNextBonanNumber,
     submitBatchIn,
     submitBonan,
+    updateBonan,
     submitMutation,
     submitReturn,
     submitBatchAdjust,
@@ -76,6 +83,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [historySort, setHistorySort] = useState<'newest' | 'oldest' | 'qty-desc' | 'qty-asc' | 'code-asc'>('newest');
   const [historyTypeFilter, setHistoryTypeFilter] = useState<string>('ALL');
+  const [historyMaterialFilter, setHistoryMaterialFilter] = useState<string>('');
+  const [historyStorlocFilter, setHistoryStorlocFilter] = useState<string>('ALL');
+  const [historySearch, setHistorySearch] = useState<string>('');
 
   // State Stock Opname / Cycle Count (Admin & Pengawas)
   const [opnameRackId, setOpnameRackId] = useState('');
@@ -104,6 +114,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [bonanPic, setBonanPic] = useState('');
   const [bonanReason, setBonanReason] = useState('');
   const [bonanLines, setBonanLines] = useState<LineDraft[]>([makeEmptyLine()]);
+  const [editingBonanNo, setEditingBonanNo] = useState<string | null>(null);
 
   // State Mutasi
   const [mutMatId, setMutMatId] = useState('');
@@ -147,7 +158,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     if (initialMaterialId) {
       const m = materials.find((x) => x.id === initialMaterialId);
       if (m) {
-        setInLines((prev) => [{ ...prev[0], materialId: m.id, storlocId: m.default_storloc_id, plantCode: m.plant_code }]);
+        setInLines((prev) => [{ ...prev[0], materialId: m.id, storlocId: '', plantCode: '' }]);
         setMutMatId(m.id);
         setMutStorlocId(m.default_storloc_id);
         setMutPlantCode(m.plant_code);
@@ -156,10 +167,60 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   }, [initialMaterialId, materials]);
 
   useEffect(() => {
-    if (tab === 'OUT' && permissions.canTransact) {
+    if (tab === 'OUT' && permissions.canTransact && !editingBonanNo) {
       void getNextBonanNumber().then(setBonanNo);
     }
-  }, [tab, permissions.canTransact, getNextBonanNumber]);
+  }, [tab, permissions.canTransact, editingBonanNo, getNextBonanNumber]);
+
+  const startEditBonan = (noBonan: string) => {
+    const hdr = bonans.find((b) => b.no_bonan === noBonan);
+    if (!hdr) {
+      setFeedback({ ok: false, msg: `Data Bonan ${noBonan} tidak ditemukan.` });
+      return;
+    }
+    const matchedDept =
+      (hdr.department_id && departments.find((d) => d.id === hdr.department_id)?.id) ||
+      departments.find((d) => d.name.toLowerCase() === (hdr.department_name || '').toLowerCase())?.id ||
+      '';
+    setEditingBonanNo(hdr.no_bonan);
+    setBonanNo(hdr.no_bonan);
+    setBonanNoMesin(hdr.no_mesin || '');
+    setBonanSpk(hdr.no_spk || '');
+    setBonanDeptId(matchedDept);
+    setBonanReceiver(hdr.receiver_name || '');
+    setBonanPic(hdr.pic_name || '');
+    setBonanReason(hdr.reason || '');
+    setBonanLines(
+      hdr.items.length > 0
+        ? hdr.items.map((it) => ({
+            id: crypto.randomUUID(),
+            bonanItemId: it.id,
+            qtyReturned: it.qty_returned ?? 0,
+            materialId: it.material_id,
+            rackId: it.rack_id,
+            storlocId: it.storloc_id,
+            plantCode: it.plant_code || '',
+            qty: String(it.qty_out),
+          }))
+        : [makeEmptyLine('')]
+    );
+    setFeedback(null);
+    setTab('OUT');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const cancelEditBonan = () => {
+    setEditingBonanNo(null);
+    setBonanLines([makeEmptyLine('')]);
+    setBonanNoMesin('');
+    setBonanSpk('');
+    setBonanDeptId('');
+    setBonanReceiver('');
+    setBonanPic('');
+    setBonanReason('');
+    setFeedback(null);
+    void getNextBonanNumber().then(setBonanNo);
+  };
 
   const racksById = useMemo(() => new Map(racks.map((r) => [r.id, r])), [racks]);
   const storlocsById = useMemo(() => new Map(storlocs.map((s) => [s.id, s])), [storlocs]);
@@ -177,6 +238,46 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       })),
     [materials, storlocsById]
   );
+
+  const stocksById = useMemo(() => new Map(stocks.map((s) => [s.id, s])), [stocks]);
+
+  const bonanMaterialOptions = useMemo<SearchSelectOption[]>(() => {
+    const stocksByMat = new Map<string, typeof stocks>();
+    for (const s of stocks) {
+      const list = stocksByMat.get(s.material_id);
+      if (list) list.push(s);
+      else stocksByMat.set(s.material_id, [s]);
+    }
+
+    const opts: SearchSelectOption[] = [];
+    for (const m of materials) {
+      const matStocks = stocksByMat.get(m.id) ?? [];
+      if (matStocks.length === 0) {
+        opts.push({
+          value: `${m.id}::`,
+          label: `${m.code} - ${m.name}`,
+          sublabel: `Rak: - • StorLoc: - • Plant: ${m.plant_code || '-'} • Sisa stok: 0 ${m.unit}`,
+          badge: `0 ${m.unit}`,
+          keywords: `${m.aliases.join(' ')} ${m.plant_code || ''}`,
+        });
+        continue;
+      }
+
+      const sortedStocks = [...matStocks].sort((a, b) => b.qty - a.qty);
+      for (const s of sortedStocks) {
+        const rk = racksById.get(s.rack_id);
+        const sl = storlocsById.get(s.storloc_id);
+        opts.push({
+          value: `${m.id}::${s.id}`,
+          label: `${m.code} - ${m.name}`,
+          sublabel: `Rak: ${rk?.code ?? '-'} • StorLoc: ${sl?.code ?? '-'} • Plant: ${s.plant_code || '-'} • Sisa stok: ${s.qty} ${m.unit}`,
+          badge: `${s.qty} ${m.unit}`,
+          keywords: `${m.aliases.join(' ')} ${rk?.code ?? ''} ${sl?.code ?? ''} ${s.plant_code || ''}`,
+        });
+      }
+    }
+    return opts;
+  }, [materials, racksById, stocks, storlocsById]);
 
   const rackOptions = useMemo<SearchSelectOption[]>(
     () =>
@@ -256,7 +357,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         s.material_id === matId &&
         s.rack_id === rkId &&
         (!slId || s.storloc_id === slId) &&
-        (!plantCode || (s.plant_code || 'P101').toUpperCase() === plantCode.toUpperCase())
+        (!plantCode || (s.plant_code || '').toUpperCase() === plantCode.toUpperCase())
     );
     return match?.qty ?? 0;
   };
@@ -268,14 +369,87 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         (s) =>
           s.material_id === matId &&
           s.storloc_id === slId &&
-          (s.plant_code || 'P101').toUpperCase() === plantCode.toUpperCase()
+          (s.plant_code || '').toUpperCase() === plantCode.toUpperCase()
       )
       .reduce((sum, s) => sum + s.qty, 0);
   };
 
+  const historyMaterialOptions = useMemo<SearchSelectOption[]>(
+    () => [
+      { value: '', label: 'Semua Kode Barang' },
+      ...materialOptions,
+    ],
+    [materialOptions]
+  );
+
+  const hasActiveHistoryFilters =
+    historyTypeFilter !== 'ALL' ||
+    historyMaterialFilter !== '' ||
+    historyStorlocFilter !== 'ALL' ||
+    historySearch.trim() !== '';
+
+  const resetHistoryFilters = () => {
+    setHistoryTypeFilter('ALL');
+    setHistoryMaterialFilter('');
+    setHistoryStorlocFilter('ALL');
+    setHistorySearch('');
+  };
+
   const sortedTransactions = useMemo(() => {
     const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
-    const filtered = historyTypeFilter === 'ALL' ? transactions : transactions.filter((t) => t.tx_type === historyTypeFilter);
+    const q = historySearch.trim().toLowerCase();
+    const filtered = transactions.filter((t) => {
+      if (historyTypeFilter !== 'ALL' && t.tx_type !== historyTypeFilter) return false;
+      if (historyMaterialFilter && t.material_id !== historyMaterialFilter) return false;
+
+      const fromRack = t.from_rack_id ? racksById.get(t.from_rack_id) : undefined;
+      const toRack = t.to_rack_id ? racksById.get(t.to_rack_id) : undefined;
+      const fromStorlocId = t.from_storloc_id || fromRack?.storloc_id || '';
+      const toStorlocId = t.to_storloc_id || toRack?.storloc_id || '';
+
+      if (
+        historyStorlocFilter !== 'ALL' &&
+        fromStorlocId !== historyStorlocFilter &&
+        toStorlocId !== historyStorlocFilter
+      ) {
+        return false;
+      }
+
+      if (q) {
+        const mat = materialsById.get(t.material_id);
+        const fromStorloc = storlocsById.get(fromStorlocId);
+        const toStorloc = storlocsById.get(toStorlocId);
+        const haystack = [
+          mat?.code,
+          mat?.name,
+          mat?.aliases?.join(' '),
+          t.material_id,
+          t.tx_type,
+          t.no_bonan,
+          t.no_mesin,
+          t.no_spk,
+          t.department_name,
+          t.receiver_name,
+          t.pic_name,
+          t.operator_name,
+          t.operator_nik,
+          t.reason,
+          t.plant_code,
+          fromRack?.code,
+          toRack?.code,
+          fromStorloc?.code,
+          fromStorloc?.name,
+          toStorloc?.code,
+          toStorloc?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
     return [...filtered].sort((a, b) => {
       if (historySort === 'oldest') return Date.parse(a.created_at) - Date.parse(b.created_at);
       if (historySort === 'qty-desc') return b.qty - a.qty;
@@ -287,7 +461,17 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       }
       return Date.parse(b.created_at) - Date.parse(a.created_at);
     });
-  }, [historySort, historyTypeFilter, materialsById, transactions]);
+  }, [
+    historyMaterialFilter,
+    historySearch,
+    historySort,
+    historyStorlocFilter,
+    historyTypeFilter,
+    materialsById,
+    racksById,
+    storlocsById,
+    transactions,
+  ]);
 
   const recentOutMachines = useMemo(() => {
     const seen = new Set<string>();
@@ -366,7 +550,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const applyMaterialSelection = (
     setter: React.Dispatch<React.SetStateAction<LineDraft[]>>,
     lineId: string,
-    materialId: string
+    materialId: string,
+    autoFillPath = true
   ) => {
     const mat = materialsById.get(materialId);
     setter((prev) =>
@@ -375,12 +560,49 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           ? {
               ...l,
               materialId,
-              storlocId: l.storlocId || mat?.default_storloc_id || '',
-              plantCode: mat?.plant_code || l.plantCode,
+              storlocId: autoFillPath ? l.storlocId || mat?.default_storloc_id || '' : l.storlocId,
+              plantCode: autoFillPath ? mat?.plant_code || l.plantCode : l.plantCode,
             }
           : l
       )
     );
+  };
+
+  const applyBonanMaterialSelection = (
+    setter: React.Dispatch<React.SetStateAction<LineDraft[]>>,
+    lineId: string,
+    selectedValue: string
+  ) => {
+    const [materialId, stockId] = selectedValue.split('::');
+    const mat = materialsById.get(materialId);
+    const stk = stockId ? stocksById.get(stockId) : undefined;
+    setter((prev) =>
+      prev.map((l) =>
+        l.id === lineId
+          ? {
+              ...l,
+              materialId: materialId || '',
+              rackId: stk ? stk.rack_id : l.rackId,
+              storlocId: stk ? stk.storloc_id : mat?.default_storloc_id || l.storlocId,
+              plantCode: stk ? stk.plant_code : mat?.plant_code || l.plantCode,
+            }
+          : l
+      )
+    );
+  };
+
+  const getBonanSelectedValue = (line: LineDraft): string => {
+    if (!line.materialId) return '';
+    const exact = stocks.find(
+      (s) =>
+        s.material_id === line.materialId &&
+        s.rack_id === line.rackId &&
+        s.storloc_id === line.storlocId &&
+        (s.plant_code || '').toUpperCase() === (line.plantCode || '').toUpperCase()
+    );
+    if (exact) return `${line.materialId}::${exact.id}`;
+    const first = stocks.find((s) => s.material_id === line.materialId);
+    return first ? `${line.materialId}::${first.id}` : `${line.materialId}::`;
   };
 
   const handleScanPicked = (res: ScanResult) => {
@@ -478,12 +700,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         return `Baris Material #${i + 1}: ${missing.join(', ')} wajib diisi.`;
       }
       const qty = Number(line.qty);
-      if (mode === 'adjust') {
+      if (mode === 'adjust' || mode === 'in') {
         if (!Number.isInteger(qty) || qty < 0) {
-          return `Baris Material #${i + 1}: Qty Baru harus berupa angka bulat minimal 0.`;
+          return `Baris Material #${i + 1}: ${mode === 'adjust' ? 'Qty Baru' : 'Qty'} harus berupa angka bulat minimal 0.`;
         }
       } else if (!Number.isInteger(qty) || qty <= 0) {
         return `Baris Material #${i + 1}: Qty harus berupa angka bulat lebih dari 0.`;
+      } else if (mode === 'bonan' && line.qtyReturned && qty < line.qtyReturned) {
+        return `Baris Material #${i + 1}: Qty tidak boleh kurang dari jumlah yang sudah diretur (${line.qtyReturned}).`;
       }
     }
     return null;
@@ -501,7 +725,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         const jalurStorloc = storlocsById.get(line.storlocId);
         const mat = materialsById.get(line.materialId);
         return (
-          <div key={line.id} className="space-y-3 rounded-3xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5">
+          <div key={line.id} className="min-w-0 space-y-3 rounded-3xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="rounded-full bg-[#0B5E3B] px-3 py-1 text-xs font-extrabold text-white">
                 Material #{idx + 1}
@@ -528,22 +752,22 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               {mode === 'bonan' ? (
                 <>
+                  <ClaySearchSelect
+                    label="Kode Barang (Wajib)"
+                    placeholder="Cari kode / nama / alias..."
+                    value={getBonanSelectedValue(line)}
+                    options={bonanMaterialOptions}
+                    onChange={(v) => applyBonanMaterialSelection(setLines, line.id, v)}
+                  />
                   <ClaySearchSelect
                     label="Pilih Rak Asal (Wajib)"
                     placeholder="Cari & pilih Rak Asal..."
                     value={line.rackId}
                     options={rackOptions}
                     onChange={(v) => applyRackSelection(setLines, line.id, v)}
-                  />
-                  <ClaySearchSelect
-                    label="Kode Barang (Wajib)"
-                    placeholder="Cari kode / nama / alias..."
-                    value={line.materialId}
-                    options={materialOptions}
-                    onChange={(v) => applyMaterialSelection(setLines, line.id, v)}
                   />
                 </>
               ) : (
@@ -553,7 +777,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                     placeholder="Cari kode / nama / alias..."
                     value={line.materialId}
                     options={materialOptions}
-                    onChange={(v) => applyMaterialSelection(setLines, line.id, v)}
+                    onChange={(v) => applyMaterialSelection(setLines, line.id, v, mode !== 'in')}
                   />
                   <ClaySearchSelect
                     label={mode === 'adjust' ? 'Pilih Target Rak (Wajib)' : 'Pilih Rak Tujuan (Wajib)'}
@@ -586,31 +810,46 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-              <div className="space-y-0.5 rounded-2xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5E3B]">
-                <p>
-                  Stok rak ini:{' '}
-                  <span className="text-base font-extrabold text-[#2E7D32]">
-                    {available} {mat?.unit ?? ''}
-                  </span>
-                </p>
-                <p className="text-[11px] font-semibold text-[#4C6B5D]">
-                  Stok jalur ({jalurStorloc?.code ?? '-'} • {line.plantCode || '-'}):{' '}
-                  <strong className="text-[#0B5E3B]">
-                    {jalurTotal} {mat?.unit ?? ''}
-                  </strong>
-                </p>
-              </div>
+              {line.materialId ? (
+                <div className="space-y-0.5 rounded-2xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5E3B]">
+                  <p>
+                    Stok rak ini:{' '}
+                    <span className="text-base font-extrabold text-[#2E7D32]">
+                      {available} {mat?.unit ?? ''}
+                    </span>
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#4C6B5D]">
+                    Stok jalur ({jalurStorloc?.code ?? '-'} • {line.plantCode || '-'}):{' '}
+                    <strong className="text-[#0B5E3B]">
+                      {jalurTotal} {mat?.unit ?? ''}
+                    </strong>
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-white/70 px-3.5 py-2.5 text-xs font-medium text-[#4C6B5D]">
+                  Pilih material terlebih dahulu untuk melihat stok rak &amp; jalur.
+                </div>
+              )}
               <ClayInput
                 label={mode === 'bonan' ? 'Jumlah Qty Keluar (Wajib)' : mode === 'adjust' ? 'Qty Baru (Adjust) (Wajib)' : 'Qty (Wajib)'}
                 type="number"
                 required
-                min={mode === 'adjust' ? 0 : 1}
+                min={mode === 'adjust' || mode === 'in' ? 0 : 1}
                 value={line.qty}
                 onChange={(e) =>
                   setLines((prev) => prev.map((l) => (l.id === line.id ? { ...l, qty: e.target.value } : l)))
                 }
               />
             </div>
+            {mode === 'in' && line.qty.trim() !== '' && Number(line.qty) === 0 && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="rounded-2xl border border-[#F2C97D] bg-[#FFF5D9] px-3.5 py-2 text-xs font-bold text-[#7A4B00]"
+              >
+                Peringatan: Qty diisi 0. Saldo stok tidak akan bertambah, namun kartu stok pada rak &amp; jalur ini tetap tercatat.
+              </div>
+            )}
           </div>
         );
       })}
@@ -618,7 +857,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       <ClayButton
         variant="white"
         fullWidth
-        onClick={() => setLines((prev) => [...prev, makeEmptyLine(plants[0]?.code ?? 'P101')])}
+        onClick={() => setLines((prev) => [...prev, makeEmptyLine('')])}
       >
         <Plus className="h-4 w-4" />
         Tambahkan Material
@@ -663,6 +902,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
       </ClayCard>
 
+      {/* Panel Antrean Transaksi Lokal (tampil otomatis jika ada transaksi tersimpan offline) */}
+      <OfflineQueuePanel hideWhenEmpty compact />
+
       {/* Tab Transaksi */}
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         {tabs
@@ -699,10 +941,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 setFeedback({ ok: false, msg: lineErr });
                 return;
               }
+              const zeroQtyCount = inLines.filter((l) => Number(l.qty) === 0).length;
               const ok = await confirmAction({
-                title: 'Konfirmasi Goods Receipt (IN)',
-                message: `Simpan transaksi penambahan stok untuk ${inLines.length} baris material?`,
-                confirmLabel: 'Ya, Simpan IN',
+                title: zeroQtyCount > 0 ? 'Peringatan: Qty 0 pada Goods Receipt' : 'Konfirmasi Goods Receipt (IN)',
+                message:
+                  zeroQtyCount > 0
+                    ? `Peringatan: terdapat ${zeroQtyCount} baris material dengan Qty 0 (saldo stok tidak bertambah). Tetap simpan transaksi Goods Receipt untuk ${inLines.length} baris material?`
+                    : `Simpan transaksi penambahan stok untuk ${inLines.length} baris material?`,
+                confirmLabel: zeroQtyCount > 0 ? 'Ya, Tetap Simpan' : 'Ya, Simpan IN',
                 danger: false,
               });
               if (!ok) return;
@@ -720,7 +966,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               setSubmitting(false);
               if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan.' });
               else {
-                setInLines([makeEmptyLine(plants[0]?.code ?? 'P101')]);
+                setInLines([makeEmptyLine('')]);
                 setFeedback({ ok: true, msg: 'Transaksi Goods Receipt berhasil dicatat.' });
               }
             }}
@@ -737,6 +983,48 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       {/* 2. BONAN (Pengganti Kurangi) */}
       {tab === 'OUT' && (
         <ClayCard className="space-y-4">
+          {editingBonanNo ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F59E0B]/50 bg-[#FFF5D9] px-4 py-3 text-xs text-[#7A4B00]">
+              <div>
+                <p className="font-extrabold uppercase tracking-wide">Mode Edit Bonan: {editingBonanNo}</p>
+                <p className="mt-0.5 text-[11px]">
+                  Perubahan jumlah atau material akan otomatis merekonsiliasi saldo stok gudang.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cancelEditBonan}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#7A4B00]/30 bg-white px-3.5 py-2 text-xs font-extrabold text-[#7A4B00] transition hover:bg-[#FEF3C7]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Batal Edit
+              </button>
+            </div>
+          ) : permissions.canTransact && bonans.length > 0 ? (
+            <div className="flex flex-col gap-2 rounded-2xl border border-[#A7D7C5]/70 bg-[#F5FBF8] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-xs">
+                <label htmlFor="edit-bonan-select" className="block font-extrabold text-[#0B5E3B]">
+                  Perlu revisi Bonan yang sudah OUT?
+                </label>
+                <p className="text-[11px] text-[#4C6B5D]">Pilih nomor Bonan di sini atau klik Edit pada tab Riwayat.</p>
+              </div>
+              <select
+                id="edit-bonan-select"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) startEditBonan(e.target.value);
+                }}
+                className="clay-input min-h-[44px] sm:w-64 px-3 py-2 text-xs font-bold text-[#0B5E3B]"
+              >
+                <option value="">-- Edit Bonan Sebelumnya --</option>
+                {bonans.slice(0, 50).map((b) => (
+                  <option key={b.no_bonan} value={b.no_bonan}>
+                    {b.no_bonan} - {b.receiver_name} ({b.items.length} item)
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <form
             noValidate
             className="space-y-4"
@@ -758,16 +1046,19 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 setFeedback({ ok: false, msg: lineErr });
                 return;
               }
+              const isEdit = Boolean(editingBonanNo);
               const ok = await confirmAction({
-                title: 'Konfirmasi Transaksi Bonan (OUT)',
-                message: `Simpan Bonan keluar untuk ${bonanLines.length} baris material (Penerima: ${bonanReceiver || '-'})?`,
-                confirmLabel: 'Ya, Simpan Bonan',
+                title: isEdit ? `Konfirmasi Edit Bonan ${editingBonanNo}` : 'Konfirmasi Transaksi Bonan (OUT)',
+                message: isEdit
+                  ? `Simpan perubahan Bonan ${editingBonanNo} (${bonanLines.length} baris material)? Saldo stok akan direkonsiliasi otomatis.`
+                  : `Simpan Bonan keluar untuk ${bonanLines.length} baris material (Penerima: ${bonanReceiver || '-'})?`,
+                confirmLabel: isEdit ? 'Ya, Simpan Perubahan' : 'Ya, Simpan Bonan',
                 danger: false,
               });
               if (!ok) return;
               setSubmitting(true);
               const selectedDept = departments.find((d) => d.id === bonanDeptId);
-              const res = await submitBonan({
+              const payload = {
                 noMesin: bonanNoMesin,
                 noSpk: bonanSpk,
                 departmentId: bonanDeptId || undefined,
@@ -776,17 +1067,23 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 picName: bonanPic,
                 reason: bonanReason,
                 items: bonanLines.map((l) => ({
+                  bonanItemId: l.bonanItemId,
                   materialId: l.materialId,
                   rackId: l.rackId,
                   storlocId: l.storlocId,
                   plantCode: l.plantCode,
                   qty: Number(l.qty),
                 })),
-              });
+              };
+              const res = editingBonanNo
+                ? await updateBonan(editingBonanNo, payload)
+                : await submitBonan(payload);
               setSubmitting(false);
               if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan Bonan.' });
               else {
-                setBonanLines([makeEmptyLine(plants[0]?.code ?? 'P101')]);
+                const editedNo = editingBonanNo;
+                setEditingBonanNo(null);
+                setBonanLines([makeEmptyLine('')]);
                 setBonanNoMesin('');
                 setBonanSpk('');
                 setBonanDeptId('');
@@ -794,11 +1091,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 setBonanPic('');
                 setBonanReason('');
                 void getNextBonanNumber().then(setBonanNo);
-                setFeedback({ ok: true, msg: `Bonan ${res.noBonan} berhasil disimpan & stok berkurang.` });
+                setFeedback({
+                  ok: true,
+                  msg: editedNo
+                    ? `Perubahan Bonan ${res.noBonan ?? editedNo} berhasil disimpan & stok direkonsiliasi.`
+                    : `Bonan ${res.noBonan} berhasil disimpan & stok berkurang.`,
+                });
               }
             }}
           >
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <div className="rounded-2xl bg-[#E8F6F0] px-4 py-3">
                 <p className="text-[11px] font-bold uppercase text-[#4C6B5D]">No Bonan (Otomatis ddmmyynobon)</p>
                 <p className="font-mono text-lg font-extrabold text-[#0B5E3B]">{bonanNo || 'Memuat...'}</p>
@@ -807,7 +1109,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 <ClayInput
                   label="No Mesin (Wajib)"
                   required
-                  placeholder="Contoh: M-MIX-02"
+                  placeholder='Isi nomor mesin jika tidak ada isi "-"'
                   value={bonanNoMesin}
                   onChange={(e) => setBonanNoMesin(e.target.value)}
                 />
@@ -831,7 +1133,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <ClayInput
                 label="No SPK (Opsional)"
                 placeholder="Contoh: SPK-2612-104"
@@ -868,7 +1170,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
             {renderMultiItemRows('bonan', bonanLines, setBonanLines)}
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <ClayInput
                 label="Penerima (Wajib)"
                 required
@@ -894,7 +1196,13 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             />
             {operatorReadonlyBanner()}
             <ClayButton type="submit" variant="dark" fullWidth size="lg" disabled={submitting}>
-              {submitting ? 'Menyimpan Bonan...' : 'Simpan Transaksi Bonan'}
+              {submitting
+                ? editingBonanNo
+                  ? 'Menyimpan Perubahan...'
+                  : 'Menyimpan Bonan...'
+                : editingBonanNo
+                ? `Simpan Perubahan Bonan ${editingBonanNo}`
+                : 'Simpan Transaksi Bonan'}
             </ClayButton>
           </form>
         </ClayCard>
@@ -966,7 +1274,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               }
             }}
           >
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <ClaySearchSelect
                 label="Kode Barang (Wajib)"
                 value={mutMatId}
@@ -1028,7 +1336,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <ClayInput label="Jumlah Qty Mutasi (Wajib)" required type="number" min={1} value={mutQty} onChange={(e) => setMutQty(e.target.value)} />
               <ClayInput
                 label="Alasan Mutasi (Wajib)"
@@ -1084,7 +1392,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               }
             }}
           >
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <ClaySearchSelect
                 label="Pilih No Bonan"
                 placeholder="Cari & pilih No Bonan..."
@@ -1149,7 +1457,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   const sl = storlocsById.get(line.storlocId);
 
                   return (
-                    <div key={line.id} className="space-y-3 rounded-3xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5">
+                    <div key={line.id} className="min-w-0 space-y-3 rounded-3xl border border-[#A7D7C5]/80 bg-[#F5FBF8] p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="rounded-full bg-[#0B5E3B] px-3 py-1 text-xs font-extrabold text-white">
                           Item Return #{idx + 1}
@@ -1296,7 +1604,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               setSubmitting(false);
               if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Adjust gagal.' });
               else {
-                setAdjLines([makeEmptyLine(plants[0]?.code ?? 'P101')]);
+                setAdjLines([makeEmptyLine('')]);
                 setAdjNotes('');
                 setFeedback({ ok: true, msg: 'Penyesuaian stok (ADJUST) berhasil disimpan.' });
               }
@@ -1320,62 +1628,191 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
       {/* 6. RIWAYAT */}
       {tab === 'HISTORY' && (
-        <ClayCard className="space-y-3">
+        <ClayCard className="space-y-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
-              Audit Riwayat Transaksi ({sortedTransactions.length})
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Filter jenis transaksi"
-                value={historyTypeFilter}
-                onChange={(e) => setHistoryTypeFilter(e.target.value)}
-                className="clay-input min-h-[44px] w-full sm:w-40 px-3 py-1.5 text-xs font-bold"
+            <div>
+              <h2 className="text-sm font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                Audit Riwayat Transaksi ({sortedTransactions.length}
+                {hasActiveHistoryFilters ? ` / ${transactions.length}` : ''})
+              </h2>
+              <p className="text-[11px] text-[#4C6B5D]">
+                Saring riwayat berdasarkan kode barang, StorLoc, jenis transaksi, atau kata kunci.
+              </p>
+            </div>
+            {hasActiveHistoryFilters && (
+              <button
+                type="button"
+                onClick={resetHistoryFilters}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 self-start rounded-2xl border border-[#A7D7C5] bg-[#F5FBF8] px-3.5 py-2 text-xs font-extrabold text-[#0B5E3B] transition hover:bg-[#E8F6F0] active:scale-[0.98] sm:self-auto"
               >
-                <option value="ALL">Semua Jenis</option>
-                <option value="IN">IN (Goods Receipt)</option>
-                <option value="OUT">OUT (Bonan)</option>
-                <option value="MUTATION">MUTATION</option>
-                <option value="RETURN">RETURN</option>
-                <option value="ADJUST">ADJUST</option>
-                <option value="UNDO">UNDO</option>
-              </select>
-              <select
-                aria-label="Urutkan riwayat transaksi"
-                value={historySort}
-                onChange={(e) => setHistorySort(e.target.value as typeof historySort)}
-                className="clay-input min-h-[44px] w-full sm:w-52 px-3 py-1.5 text-xs font-bold"
-              >
-                <option value="newest">Urut: Waktu Terbaru</option>
-                <option value="oldest">Urut: Waktu Terlama</option>
-                <option value="qty-desc">Urut: Qty Terbesar</option>
-                <option value="qty-asc">Urut: Qty Terkecil</option>
-                <option value="code-asc">Urut: Kode Barang (A-Z)</option>
-              </select>
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Reset Filter
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2.5 rounded-2xl border border-[#A7D7C5]/70 bg-[#F5FBF8] p-3">
+            {/* Kolom Pencarian */}
+            <div className="relative">
+              <label htmlFor="history-search-input" className="mb-1 block text-[11px] font-bold text-[#0B5E3B]">
+                Pencarian Riwayat
+              </label>
+              <div className="relative flex items-center">
+                <Search
+                  className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#4C6B5D]"
+                  aria-hidden="true"
+                />
+                <input
+                  id="history-search-input"
+                  type="search"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Cari kode/nama barang, rak, bonan, mesin, operator, catatan..."
+                  className="clay-input min-h-[44px] w-full py-2 pl-10 pr-12 text-xs font-semibold text-[#0B5E3B] placeholder:text-[#4C6B5D]/80"
+                />
+                {historySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setHistorySearch('')}
+                    aria-label="Hapus kata kunci pencarian"
+                    className="absolute right-0 flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl text-[#4C6B5D] transition hover:bg-[#E8F6F0] hover:text-[#0B5E3B]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Filter Kode Barang, StorLoc, Jenis, Urutan */}
+            <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="min-w-0">
+                <ClaySearchSelect
+                  label="Kode Barang"
+                  placeholder="Semua Kode Barang"
+                  value={historyMaterialFilter}
+                  options={historyMaterialOptions}
+                  onChange={(v) => setHistoryMaterialFilter(v)}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label htmlFor="history-storloc-filter" className="mb-1 block text-xs font-bold text-[#0B5E3B]">
+                  StorLoc
+                </label>
+                <select
+                  id="history-storloc-filter"
+                  aria-label="Filter StorLoc"
+                  value={historyStorlocFilter}
+                  onChange={(e) => setHistoryStorlocFilter(e.target.value)}
+                  className="clay-input min-h-[44px] w-full px-3 py-2 text-xs font-bold text-[#0B5E3B]"
+                >
+                  <option value="ALL">Semua StorLoc</option>
+                  {storlocs.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} - {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="min-w-0">
+                <label htmlFor="history-type-filter" className="mb-1 block text-xs font-bold text-[#0B5E3B]">
+                  Jenis Transaksi
+                </label>
+                <select
+                  id="history-type-filter"
+                  aria-label="Filter jenis transaksi"
+                  value={historyTypeFilter}
+                  onChange={(e) => setHistoryTypeFilter(e.target.value)}
+                  className="clay-input min-h-[44px] w-full px-3 py-2 text-xs font-bold text-[#0B5E3B]"
+                >
+                  <option value="ALL">Semua Jenis</option>
+                  <option value="IN">IN (Goods Receipt)</option>
+                  <option value="OUT">OUT (Bonan)</option>
+                  <option value="MUTATION">MUTATION</option>
+                  <option value="RETURN">RETURN</option>
+                  <option value="ADJUST">ADJUST</option>
+                  <option value="UNDO">UNDO</option>
+                </select>
+              </div>
+
+              <div className="min-w-0">
+                <label htmlFor="history-sort-select" className="mb-1 block text-xs font-bold text-[#0B5E3B]">
+                  Urutkan
+                </label>
+                <select
+                  id="history-sort-select"
+                  aria-label="Urutkan riwayat transaksi"
+                  value={historySort}
+                  onChange={(e) => setHistorySort(e.target.value as typeof historySort)}
+                  className="clay-input min-h-[44px] w-full px-3 py-2 text-xs font-bold text-[#0B5E3B]"
+                >
+                  <option value="newest">Waktu Terbaru</option>
+                  <option value="oldest">Waktu Terlama</option>
+                  <option value="qty-desc">Qty Terbesar</option>
+                  <option value="qty-asc">Qty Terkecil</option>
+                  <option value="code-asc">Kode Barang (A-Z)</option>
+                </select>
+              </div>
             </div>
           </div>
+
+          {sortedTransactions.length === 0 ? (
+            <div className="space-y-2.5 rounded-2xl border border-dashed border-[#A7D7C5] bg-[#F5FBF8] p-6 text-center">
+              <p className="text-xs font-extrabold text-[#0B5E3B]">
+                {transactions.length === 0
+                  ? 'Belum ada riwayat transaksi.'
+                  : 'Tidak ada transaksi yang cocok dengan filter.'}
+              </p>
+              <p className="text-[11px] text-[#4C6B5D]">
+                {transactions.length === 0
+                  ? 'Catat Goods Receipt, Bonan, atau Mutasi untuk mulai melihat riwayat di sini.'
+                  : 'Ubah kata kunci pencarian atau reset filter untuk menampilkan semua riwayat.'}
+              </p>
+              {hasActiveHistoryFilters && (
+                <button
+                  type="button"
+                  onClick={resetHistoryFilters}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B5E3B] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#094A2E] active:scale-[0.98]"
+                >
+                  Reset Semua Filter
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="grid gap-2.5 md:grid-cols-2">
             {sortedTransactions.map((tx) => {
               const mat = materialsById.get(tx.material_id);
               const fromRack = tx.from_rack_id ? racksById.get(tx.from_rack_id) : undefined;
               const toRack = tx.to_rack_id ? racksById.get(tx.to_rack_id) : undefined;
+              const fromStorloc = storlocsById.get(tx.from_storloc_id || fromRack?.storloc_id || '');
+              const toStorloc = storlocsById.get(tx.to_storloc_id || toRack?.storloc_id || '');
+              const storlocLabel =
+                fromStorloc && toStorloc && fromStorloc.id !== toStorloc.id
+                  ? `${fromStorloc.code} → ${toStorloc.code}`
+                  : (toStorloc?.code || fromStorloc?.code || '-');
+              const plantLabel = (tx.plant_code || mat?.plant_code || '-').trim() || '-';
               const canUndo = permissions.canUndo && tx.tx_type !== 'UNDO' && tx.is_undone !== 1;
               return (
                 <div key={tx.id} className="rounded-2xl border border-[#A7D7C5]/60 bg-[#F5FBF8] p-3.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-[#0B5E3B] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-[#0B5E3B] px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
                           {tx.tx_type}
                         </span>
                         <span className="font-mono font-extrabold text-[#2E7D32]">{mat?.code ?? tx.material_id}</span>
-                        {tx.no_bonan && (
-                          <span className="rounded-full bg-[#E8F6F0] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0B5E3B]">
-                            Bonan: {tx.no_bonan}
-                          </span>
-                        )}
                       </div>
                       <p className="font-extrabold text-[#0B5E3B]">{mat?.name ?? '-'}</p>
+                      <p className="font-mono text-[11px] font-semibold text-[#4C6B5D]">
+                        Plant: <strong className="text-[#0B5E3B]">{plantLabel}</strong> • StorLoc:{' '}
+                        <strong className="text-[#0B5E3B]">{storlocLabel}</strong>
+                        {tx.no_bonan ? (
+                          <>
+                            {' '}• Bonan: <strong className="text-[#0B5E3B]">{tx.no_bonan}</strong>
+                          </>
+                        ) : null}
+                      </p>
                       <p className="text-[#4C6B5D]">
                         {fromRack ? `Dari ${fromRack.code}` : ''} {toRack ? `→ Ke ${toRack.code}` : ''} • Qty:{' '}
                         <strong>{tx.qty}</strong> ({tx.stock_before} → {tx.stock_after})
@@ -1406,34 +1843,48 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                       </p>
                       {tx.reason && <p className="italic text-[#4C6B5D]">"{tx.reason}"</p>}
                     </div>
-                    {canUndo && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await confirmAction({
-                            title: 'Konfirmasi Undo Transaksi',
-                            message: `Apakah Anda yakin ingin membatalkan (Undo) transaksi ${tx.tx_type} sebanyak ${tx.qty}? Saldo stok akan dikembalikan otomatis.`,
-                            confirmLabel: 'Ya, Undo',
-                            danger: true,
-                          });
-                          if (!ok) return;
-                          const r = await undoTransaction(tx.id);
-                          setFeedback(
-                            r.ok
-                              ? { ok: true, msg: 'Transaksi berhasil dibatalkan (Undo).' }
-                              : { ok: false, msg: r.error || 'Gagal Undo.' }
-                          );
-                        }}
-                        className="shrink-0 rounded-xl bg-white px-3 py-2 text-xs font-extrabold text-[#0B5E3B] shadow-xs"
-                      >
-                        Undo
-                      </button>
-                    )}
+                    <div className="flex shrink-0 flex-col gap-1.5">
+                      {permissions.canTransact && tx.tx_type === 'OUT' && tx.no_bonan && tx.is_undone !== 1 && (
+                        <button
+                          type="button"
+                          onClick={() => startEditBonan(tx.no_bonan!)}
+                          aria-label={`Edit Bonan ${tx.no_bonan}`}
+                          className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#0B5E3B]/30 bg-[#E8F6F0] px-3 py-2 text-xs font-extrabold text-[#0B5E3B] shadow-xs transition hover:bg-[#D4EFE4] active:scale-[0.98]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                      )}
+                      {canUndo && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Konfirmasi Undo Transaksi',
+                              message: `Apakah Anda yakin ingin membatalkan (Undo) transaksi ${tx.tx_type} sebanyak ${tx.qty}? Saldo stok akan dikembalikan otomatis.`,
+                              confirmLabel: 'Ya, Undo',
+                              danger: true,
+                            });
+                            if (!ok) return;
+                            const r = await undoTransaction(tx.id);
+                            setFeedback(
+                              r.ok
+                                ? { ok: true, msg: 'Transaksi berhasil dibatalkan (Undo).' }
+                                : { ok: false, msg: r.error || 'Gagal Undo.' }
+                            );
+                          }}
+                          className="min-h-[44px] min-w-[44px] shrink-0 cursor-pointer rounded-xl border border-[#A7D7C5] bg-white px-3.5 py-2 text-xs font-extrabold text-[#0B5E3B] shadow-xs transition hover:bg-[#E8F6F0] active:scale-[0.98]"
+                        >
+                          Undo
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
+          )}
         </ClayCard>
       )}
 

@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ClayConfirmModal } from '../components/clay/ClayConfirmModal';
 import { DEMO_SNAPSHOT } from '../data/demoSeed';
-import { offlineDb, type RecentSearchItem } from './offlineDb';
+import { offlineDb, type RecentSearchItem, type SyncQueueItem } from './offlineDb';
 import {
   DEFAULT_GUEST_PAGES,
   DEFAULT_STAFF_PAGES,
@@ -90,6 +90,7 @@ interface InvoraContextValue {
   isOnline: boolean;
   isSyncing: boolean;
   pendingSyncCount: number;
+  pendingSyncItems: SyncQueueItem[];
   backendMode: 'cloudflare-d1' | 'offline-local';
   lastSyncAt: string | null;
 
@@ -131,6 +132,9 @@ interface InvoraContextValue {
   updateMyEmail: (email: string) => Promise<{ ok: boolean; email?: string | null; error?: string }>;
 
   syncNow: () => Promise<void>;
+  syncQueueItemById: (id: number) => Promise<{ ok: boolean; error?: string }>;
+  syncAllQueue: () => Promise<{ synced: number; failed: number }>;
+  deleteQueueItem: (id: number) => Promise<void>;
   getNextBonanNumber: () => Promise<string>;
   submitBatchIn: (items: TxBatchLineInput[], notes: string) => Promise<{ ok: boolean; error?: string }>;
   submitBonan: (input: {
@@ -143,6 +147,19 @@ interface InvoraContextValue {
     reason: string;
     items: TxBatchLineInput[];
   }) => Promise<{ ok: boolean; error?: string; noBonan?: string }>;
+  updateBonan: (
+    noBonan: string,
+    input: {
+      noMesin: string;
+      noSpk: string;
+      departmentId?: string;
+      departmentName?: string;
+      receiverName: string;
+      picName: string;
+      reason: string;
+      items: (TxBatchLineInput & { bonanItemId?: string })[];
+    }
+  ) => Promise<{ ok: boolean; error?: string; noBonan?: string }>;
   submitMutation: (input: {
     materialId: string;
     fromRackId: string;
@@ -159,6 +176,7 @@ interface InvoraContextValue {
     stockId: string,
     input: { rackId: string; storlocId: string; plantCode: string; qty: number; reason: string }
   ) => Promise<{ ok: boolean; error?: string }>;
+  deleteStockCard: (stockId: string) => Promise<{ ok: boolean; error?: string }>;
   undoTransaction: (txId: string) => Promise<{ ok: boolean; error?: string }>;
   saveHandoverStatuses: (
     updates: { id: string; status: HandoverStatus; handoverDate?: string | null }[],
@@ -259,6 +277,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [pendingSyncItems, setPendingSyncItems] = useState<SyncQueueItem[]>([]);
   const [backendMode, setBackendMode] = useState<'cloudflare-d1' | 'offline-local'>('offline-local');
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
@@ -464,7 +483,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       offlineDb.auditLogs.orderBy('created_at').reverse().toArray(),
       offlineDb.recentSearches.orderBy('searchedAt').reverse().limit(8).toArray(),
       offlineDb.favorites.toArray(),
-      offlineDb.syncQueue.count(),
+      offlineDb.syncQueue.orderBy('createdAt').toArray(),
       offlineDb.kv.get('auth_role'),
       offlineDb.kv.get('auth_token'),
       offlineDb.kv.get('auth_user'),
@@ -486,7 +505,9 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAuditLogs(aud);
     setRecentSearches(recent);
     setFavoriteIds(fav.map((f) => f.materialId));
-    setPendingSyncCount(queueCount);
+    const queueItems = Array.isArray(queueCount) ? queueCount : [];
+    setPendingSyncItems(queueItems);
+    setPendingSyncCount(queueItems.length);
 
     if (kvRole?.value === 'guest') {
       setRole('guest');
@@ -558,6 +579,72 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const FOCUS_SYNC_COOLDOWN_MS = 30_000;
 
+  const refreshPendingQueue = useCallback(async () => {
+    const items = await offlineDb.syncQueue.orderBy('createdAt').toArray();
+    setPendingSyncItems(items);
+    setPendingSyncCount(items.length);
+    return items;
+  }, []);
+
+  const sendQueueItem = useCallback(
+    async (qItem: SyncQueueItem, tok: string | null): Promise<{ ok: boolean; error?: string; networkError?: boolean }> => {
+      if (tok?.startsWith('offline-demo-')) {
+        return { ok: false, error: 'Mode demo offline tidak dapat sinkron ke server D1.' };
+      }
+      const qHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tok && tok !== 'cookie-session') {
+        qHeaders.Authorization = `Bearer ${tok}`;
+      }
+      const nowIso = new Date().toISOString();
+      let requestBody = qItem.payloadJson;
+      try {
+        const parsed = JSON.parse(qItem.payloadJson) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !parsed.clientCreatedAt) {
+          requestBody = JSON.stringify({ ...parsed, clientCreatedAt: qItem.createdAt });
+        }
+      } catch {
+        // Gunakan payloadJson apa adanya
+      }
+      try {
+        const qRes = await fetch(qItem.endpoint, {
+          method: qItem.method,
+          credentials: 'same-origin',
+          headers: qHeaders,
+          body: requestBody,
+        });
+        if (qRes.ok) {
+          if (qItem.id !== undefined) await offlineDb.syncQueue.delete(qItem.id);
+          return { ok: true };
+        }
+        const errBody = (await qRes.json().catch(() => ({}))) as { error?: string };
+        const errMsg =
+          errBody.error ||
+          (qRes.status === 401
+            ? 'Sesi login berakhir (401). Silakan login ulang lalu sinkronkan kembali.'
+            : `Gagal sinkronisasi (HTTP ${qRes.status}).`);
+        if (qItem.id !== undefined) {
+          await offlineDb.syncQueue.update(qItem.id, {
+            lastError: errMsg,
+            lastAttemptAt: nowIso,
+            retryCount: (qItem.retryCount ?? 0) + 1,
+          });
+        }
+        return { ok: false, error: errMsg };
+      } catch {
+        const errMsg = 'Koneksi jaringan terputus atau timeout saat menghubungi server D1.';
+        if (qItem.id !== undefined) {
+          await offlineDb.syncQueue.update(qItem.id, {
+            lastError: errMsg,
+            lastAttemptAt: nowIso,
+            retryCount: (qItem.retryCount ?? 0) + 1,
+          });
+        }
+        return { ok: false, error: errMsg, networkError: true };
+      }
+    },
+    []
+  );
+
   const syncNow = useCallback(
     async (tokenOverride?: string | null, options?: { respectCooldown?: boolean; bypassEtag?: boolean }) => {
       if (!navigator.onLine) {
@@ -577,29 +664,23 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           const tok = tokenOverride !== undefined ? tokenOverride : authTokenRef.current;
           const headers: Record<string, string> = {};
-          if (tok && !tok.startsWith('offline-demo-')) {
+          if (tok && tok !== 'cookie-session' && !tok.startsWith('offline-demo-')) {
             headers.Authorization = `Bearer ${tok}`;
           }
 
-          // Putar ulang antrean mutasi offline (syncQueue) jika ada
+          // Putar ulang antrean mutasi offline (syncQueue) jika ada — mendukung cookie HttpOnly maupun Bearer token
           const queued = await offlineDb.syncQueue.orderBy('createdAt').toArray();
-          if (queued.length > 0 && tok && !tok.startsWith('offline-demo-')) {
+          if (queued.length > 0 && !tok?.startsWith('offline-demo-')) {
             let syncedCount = 0;
             for (const qItem of queued) {
-              try {
-                const qRes = await fetch(qItem.endpoint, {
-                  method: qItem.method,
-                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
-                  body: qItem.payloadJson,
-                });
-                if (qRes.ok || qRes.status === 400 || qRes.status === 409) {
-                  if (qItem.id !== undefined) await offlineDb.syncQueue.delete(qItem.id);
-                  if (qRes.ok) syncedCount += 1;
-                }
-              } catch {
+              const resItem = await sendQueueItem(qItem, tok);
+              if (resItem.ok) {
+                syncedCount += 1;
+              } else if (resItem.networkError) {
                 break;
               }
             }
+            await refreshPendingQueue();
             if (syncedCount > 0) {
               snapshotEtagRef.current = null;
               notify({
@@ -641,8 +722,119 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncInFlightRef.current = task;
       return task;
     },
-    [loadFromIndexedDb, notify, persistSnapshotToIndexedDb]
+    [loadFromIndexedDb, notify, persistSnapshotToIndexedDb, refreshPendingQueue, sendQueueItem]
   );
+
+  const syncQueueItemById = useCallback(
+    async (id: number): Promise<{ ok: boolean; error?: string }> => {
+      if (!navigator.onLine) {
+        return { ok: false, error: 'Perangkat masih offline. Pastikan koneksi internet aktif.' };
+      }
+      const qItem = await offlineDb.syncQueue.get(id);
+      if (!qItem) {
+        await refreshPendingQueue();
+        return { ok: false, error: 'Item antrean tidak ditemukan.' };
+      }
+      setIsSyncing(true);
+      try {
+        const res = await sendQueueItem(qItem, authTokenRef.current);
+        await refreshPendingQueue();
+        if (res.ok) {
+          snapshotEtagRef.current = null;
+          notify({
+            type: 'success',
+            title: 'Berhasil Update ke D1',
+            message: `${qItem.kind} berhasil disinkronkan ke database D1.`,
+          });
+          setIsSyncing(false);
+          await syncNow(undefined, { bypassEtag: true });
+          return { ok: true };
+        }
+        notify({
+          type: 'error',
+          title: 'Sinkronisasi Gagal',
+          message: res.error || 'Gagal mengirim transaksi ke database D1.',
+        });
+        return { ok: false, error: res.error };
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [notify, refreshPendingQueue, sendQueueItem, syncNow]
+  );
+
+  const syncAllQueue = useCallback(async (): Promise<{ synced: number; failed: number }> => {
+    if (!navigator.onLine) {
+      notify({
+        type: 'warning',
+        title: 'Perangkat Offline',
+        message: 'Tidak dapat sinkronisasi manual saat perangkat offline.',
+      });
+      return { synced: 0, failed: pendingSyncItems.length };
+    }
+    const queued = await offlineDb.syncQueue.orderBy('createdAt').toArray();
+    if (queued.length === 0) return { synced: 0, failed: 0 };
+    setIsSyncing(true);
+    let synced = 0;
+    let failed = 0;
+    try {
+      for (const qItem of queued) {
+        const res = await sendQueueItem(qItem, authTokenRef.current);
+        if (res.ok) synced += 1;
+        else {
+          failed += 1;
+          if (res.networkError) break;
+        }
+      }
+      await refreshPendingQueue();
+      if (synced > 0) {
+        snapshotEtagRef.current = null;
+        notify({
+          type: 'success',
+          title: 'Sinkronisasi Manual Selesai',
+          message:
+            failed > 0
+              ? `${synced} transaksi berhasil ke D1, ${failed} transaksi masih gagal.`
+              : `${synced} transaksi lokal berhasil diupdate ke database D1.`,
+        });
+        setIsSyncing(false);
+        await syncNow(undefined, { bypassEtag: true });
+      } else if (failed > 0) {
+        notify({
+          type: 'error',
+          title: 'Sinkronisasi Gagal',
+          message: `${failed} transaksi gagal dikirim ke D1. Periksa pesan error pada daftar antrean.`,
+        });
+      }
+      return { synced, failed };
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [notify, pendingSyncItems.length, refreshPendingQueue, sendQueueItem, syncNow]);
+
+  const deleteQueueItem = useCallback(
+    async (id: number) => {
+      await offlineDb.syncQueue.delete(id);
+      await refreshPendingQueue();
+      notify({
+        type: 'info',
+        title: 'Antrean Lokal Dihapus',
+        message: 'Item transaksi lokal telah dihapus dari antrean.',
+      });
+    },
+    [notify, refreshPendingQueue]
+  );
+
+  // Auto-retry berkala jika masih ada antrean offline saat sinyal pulih (termasuk kondisi sinyal lemah tanpa event online)
+  useEffect(() => {
+    if (pendingSyncCount === 0) return;
+    const timer = window.setInterval(() => {
+      if (navigator.onLine && !syncInFlightRef.current) {
+        void syncNow(undefined, { bypassEtag: true });
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [pendingSyncCount, syncNow]);
 
   useEffect(() => {
     let active = true;
@@ -937,17 +1129,20 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         payloadJson: JSON.stringify(payload),
         createdAt: new Date().toISOString(),
+        lastError: null,
+        lastAttemptAt: null,
+        retryCount: 0,
       });
-      setPendingSyncCount(await offlineDb.syncQueue.count());
+      await refreshPendingQueue();
       setBackendMode('offline-local');
       notify({
         type: 'warning',
         title: 'Disimpan ke Antrean Offline',
-        message: `${label} akan dikirim otomatis saat koneksi kembali online.`,
+        message: `${label} disimpan secara lokal. Anda dapat melihat & update manual ke D1 di panel Antrean Offline.`,
       });
       return { ok: true };
     },
-    [notify]
+    [notify, refreshPendingQueue]
   );
 
   const submitBatchIn = useCallback(
@@ -1000,6 +1195,39 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [authHeaders, currentUser, enqueueOfflineTx, permissions.canTransact, syncNow]
+  );
+
+  const updateBonan = useCallback(
+    async (
+      noBonan: string,
+      input: {
+        noMesin: string;
+        noSpk: string;
+        departmentId?: string;
+        departmentName?: string;
+        receiverName: string;
+        picName: string;
+        reason: string;
+        items: (TxBatchLineInput & { bonanItemId?: string })[];
+      }
+    ): Promise<{ ok: boolean; error?: string; noBonan?: string }> => {
+      if (!permissions.canTransact || !currentUser) return { ok: false, error: 'Akses ditolak.' };
+      if (!navigator.onLine) return { ok: false, error: 'Edit Bonan memerlukan koneksi internet untuk rekonsiliasi stok.' };
+      try {
+        const res = await fetch(`/api/transactions/bonan/${encodeURIComponent(noBonan)}`, {
+          method: 'PUT',
+          headers: authHeaders,
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as { ok?: boolean; noBonan?: string; error?: string };
+        if (!res.ok) return { ok: false, error: data.error || 'Perubahan Bonan gagal disimpan.' };
+        await syncNow();
+        return { ok: true, noBonan: data.noBonan ?? noBonan };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server D1.' };
+      }
+    },
+    [authHeaders, currentUser, permissions.canTransact, syncNow]
   );
 
   const submitMutation = useCallback(
@@ -1096,6 +1324,27 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [authHeaders, currentUser, pageAccess.binloc, pageAccess.transactions, syncNow]
+  );
+
+  const deleteStockCard = useCallback(
+    async (stockId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'pengawas')) {
+        return { ok: false, error: 'Hanya Admin atau Pengawas yang dapat menghapus stok jalur.' };
+      }
+      try {
+        const res = await fetch(`/api/stocks/${stockId}`, {
+          method: 'DELETE',
+          headers: authHeaders,
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok) return { ok: false, error: data.error || 'Gagal menghapus stok jalur.' };
+        await syncNow();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal menghubungi server D1.' };
+      }
+    },
+    [authHeaders, currentUser, syncNow]
   );
 
   const undoTransaction = useCallback(
@@ -1430,7 +1679,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       for (const stock of stocks) {
         if (stock.material_id !== materialId) continue;
-        const pCode = (stock.plant_code || 'P101').toUpperCase();
+        const pCode = (stock.plant_code || '').toUpperCase();
         const key = `${stock.storloc_id}::${pCode}`;
         const existing = grouped.get(key) ?? {
           key,
@@ -1602,6 +1851,7 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isOnline,
     isSyncing,
     pendingSyncCount,
+    pendingSyncItems,
     backendMode,
     lastSyncAt,
     users,
@@ -1631,13 +1881,18 @@ export const InvoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     changeMyPassword,
     updateMyEmail,
     syncNow: () => syncNow(),
+    syncQueueItemById,
+    syncAllQueue,
+    deleteQueueItem,
     getNextBonanNumber,
     submitBatchIn,
     submitBonan,
+    updateBonan,
     submitMutation,
     submitReturn,
     submitBatchAdjust,
     editStockCard,
+    deleteStockCard,
     undoTransaction,
     saveHandoverStatuses,
     createLabelsBatch,

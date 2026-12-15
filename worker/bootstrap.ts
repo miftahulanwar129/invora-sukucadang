@@ -89,7 +89,7 @@ const ALPA1_DDL = [
     material_id TEXT NOT NULL,
     storloc_id TEXT NOT NULL,
     rack_id TEXT NOT NULL,
-    plant_code TEXT NOT NULL DEFAULT 'P101',
+    plant_code TEXT NOT NULL DEFAULT '',
     qty INTEGER NOT NULL DEFAULT 0 CHECK (qty >= 0),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (material_id, storloc_id, rack_id, plant_code)
@@ -108,7 +108,7 @@ const ALPA1_DDL = [
     material_name TEXT NOT NULL,
     material_unit TEXT NOT NULL DEFAULT 'PCS',
     storloc_code TEXT NOT NULL DEFAULT '',
-    plant_code TEXT NOT NULL DEFAULT 'P101',
+    plant_code TEXT NOT NULL DEFAULT '',
     qty_in INTEGER NOT NULL DEFAULT 0,
     qty_out INTEGER NOT NULL DEFAULT 0,
     qty_return INTEGER NOT NULL DEFAULT 0,

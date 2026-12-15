@@ -516,107 +516,48 @@ html.dark :is(a, button, input, select, textarea, summary, [tabindex]):focus-vis
   flex-shrink: 0;
 }
 
-/* Utilitas Cetak Label & QR (Kertas A4 Portrait: 3 kolom x 4 baris di bagian atas halaman, 63 x 31 mm) */
-@media print {
-  @page {
-    size: A4 portrait;
-    margin-top: 10mm;
-    margin-right: 7.5mm;
-    margin-bottom: 10mm;
-    margin-left: 7.5mm;
+/* Template Kertas A4 (3 kolom x 7 baris = 21 stiker/lembar, ukuran 63 x 35 mm) */
+.label-103-grid.paper-template-a4 {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  gap: 12px;
+  justify-content: start;
+}
+
+@media (max-width: 820px) {
+  .label-103-grid.paper-template-a4 {
+    grid-template-columns: repeat(2, max-content);
+    justify-content: center;
   }
-  *,
-  *::before,
-  *::after,
-  html,
-  body,
-  .print-only-area,
-  .print-only-area * {
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-    color-adjust: exact !important;
+}
+
+@media (max-width: 540px) {
+  .label-103-grid.paper-template-a4 {
+    grid-template-columns: max-content;
+    justify-content: center;
   }
-  html,
-  html.dark,
-  body,
-  html.dark body,
-  #root,
-  html.dark #root,
-  main,
-  html.dark main,
-  .print-only-area,
-  html.dark .print-only-area,
-  .label-103-grid,
-  html.dark .label-103-grid {
-    background: #ffffff !important;
-    background-color: #ffffff !important;
-    color: #000000 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-  }
-  html.dark .min-h-screen,
-  html.dark .label-103-wrapper {
-    background: #ffffff !important;
-    background-color: #ffffff !important;
-  }
-  .no-print {
-    display: none !important;
-  }
-  .print-only-area {
-    display: block !important;
-    padding: 0 !important;
-    margin: 0 !important;
-  }
-  .label-103-sheet {
-    break-after: page !important;
-    page-break-after: always !important;
-  }
-  .label-103-sheet:last-child {
-    break-after: auto !important;
-    page-break-after: auto !important;
-  }
-  .label-103-grid {
-    display: grid !important;
-    grid-template-columns: repeat(3, 63mm) !important;
-    grid-auto-rows: 31mm !important;
-    column-gap: 3mm !important;
-    row-gap: 7mm !important;
-    justify-content: start !important;
-  }
-  .label-103-wrapper {
-    display: contents !important;
-  }
-  .label-103-card {
-    width: 63mm !important;
-    height: 31mm !important;
-    min-height: 31mm !important;
-    max-height: 31mm !important;
-    padding: 0.65mm !important;
-    border-radius: 1.5mm !important;
-    box-shadow: none !important;
-    border: none !important;
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-  }
-  .label-103-rotated {
-    position: relative !important;
-    width: 100% !important;
-    height: 100% !important;
-    background: #ffffff !important;
-    border-radius: 1mm !important;
-    transform: none !important;
-  }
-  .label-103-qr img,
-  .label-103-qr canvas {
-    width: 22mm !important;
-    height: 22mm !important;
-  }
-  .print-label-card {
-    box-shadow: none !important;
-    border: 0.35mm solid #0b5e3b !important;
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
+}
+
+.paper-template-a4 .label-103-card {
+  width: 63mm;
+  max-width: 100%;
+  height: 35mm;
+  padding: 2.5px;
+}
+
+.paper-template-a4 .label-103-rotated {
+  padding: 3.6mm 2.8mm 2mm;
+  gap: 2mm;
+}
+
+.paper-template-a4 .label-103-accent-bar {
+  height: 2.2mm;
+}
+
+.paper-template-a4 .label-103-qr img,
+.paper-template-a4 .label-103-qr canvas {
+  width: 22mm !important;
+  height: 22mm !important;
 }
 
 /* ==================== TEMA DARK MODE (100% KOMPATIBEL) ==================== */
@@ -759,8 +700,11 @@ html.dark .clay-bottom-nav {
 /* Override utilitas warna terang di mode gelap (kecuali stiker cetak Label 103) */
 html.dark .bg-\[\#FFFFFF\],
 html.dark .bg-white:not(.label-103-card):not(.keep-light),
+html.dark .bg-white\/90,
 html.dark .bg-white\/85,
-html.dark .bg-white\/80 {
+html.dark .bg-white\/80,
+html.dark .bg-white\/70,
+html.dark .hover\:bg-white\/70:hover {
   background-color: #162a22 !important;
 }
 
@@ -890,5 +834,149 @@ html.dark .auto-fade-scroll.is-scrolling::-webkit-scrollbar-thumb {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Utilitas Cetak Label & QR (ditempatkan setelah dark mode agar tidak pernah tertimpa) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin-top: 10mm;
+    margin-right: 7.5mm;
+    margin-bottom: 10mm;
+    margin-left: 7.5mm;
+    background: #ffffff;
+  }
+  html,
+  html.dark {
+    color-scheme: light !important;
+    --invora-white: #ffffff !important;
+    --invora-canvas: #ffffff !important;
+    --invora-ink: #000000 !important;
+  }
+  *,
+  *::before,
+  *::after,
+  html,
+  body,
+  .print-only-area,
+  .print-only-area * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+  html,
+  html.dark,
+  body,
+  html.dark body,
+  #root,
+  html.dark #root,
+  main,
+  html.dark main,
+  .min-h-screen,
+  html.dark .min-h-screen,
+  html.dark .bg-\[\#FFFFFF\],
+  html.dark .min-h-screen.bg-\[\#FFFFFF\],
+  html.dark .bg-white,
+  html.dark .bg-\[\#F5FBF8\],
+  html.dark .bg-\[\#E8F6F0\],
+  .print-only-area,
+  html.dark .print-only-area,
+  .label-103-sheet,
+  html.dark .label-103-sheet,
+  .label-103-grid,
+  html.dark .label-103-grid,
+  .label-103-wrapper,
+  html.dark .label-103-wrapper {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .min-h-screen,
+  html.dark .min-h-screen {
+    min-height: 0 !important;
+    height: auto !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-area {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .label-103-sheet {
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+  .label-103-sheet:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+  .label-103-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 63mm) !important;
+    grid-auto-rows: 31mm !important;
+    column-gap: 3mm !important;
+    row-gap: 7mm !important;
+    justify-content: start !important;
+  }
+  .label-103-wrapper {
+    display: contents !important;
+  }
+  .label-103-card {
+    width: 63mm !important;
+    height: 31mm !important;
+    min-height: 31mm !important;
+    max-height: 31mm !important;
+    padding: 0.65mm !important;
+    border-radius: 1.5mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .label-103-rotated {
+    position: relative !important;
+    width: 100% !important;
+    height: 100% !important;
+    background: #ffffff !important;
+    border-radius: 1mm !important;
+    transform: none !important;
+  }
+  .label-103-qr img,
+  .label-103-qr canvas {
+    width: 22mm !important;
+    height: 22mm !important;
+  }
+  .label-103-grid.paper-template-a4 {
+    grid-template-columns: repeat(3, 63mm) !important;
+    grid-auto-rows: 35mm !important;
+    column-gap: 3mm !important;
+    row-gap: 4mm !important;
+  }
+  .paper-template-a4 .label-103-card {
+    width: 63mm !important;
+    height: 35mm !important;
+    min-height: 35mm !important;
+    max-height: 35mm !important;
+    padding: 0.65mm !important;
+  }
+  .paper-template-a4 .label-103-rotated {
+    padding: 3.6mm 2.8mm 2mm !important;
+    gap: 2mm !important;
+  }
+  .paper-template-a4 .label-103-qr img,
+  .paper-template-a4 .label-103-qr canvas {
+    width: 22mm !important;
+    height: 22mm !important;
+  }
+  .print-label-card {
+    box-shadow: none !important;
+    border: 0.35mm solid #0b5e3b !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

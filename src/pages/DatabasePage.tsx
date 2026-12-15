@@ -138,6 +138,9 @@ export const DatabasePage: React.FC = () => {
   // Master Kategori
   const [catName, setCatName] = useState('');
   const [catColor, setCatColor] = useState('#0B5E3B');
+  const [catSkuQuery, setCatSkuQuery] = useState('');
+  const [catSelectedSkus, setCatSelectedSkus] = useState<Record<string, { min: string; max: string }>>({});
+  const [catMissingSkus, setCatMissingSkus] = useState<Array<{ code: string; min: string; max: string }>>([]);
 
   // Master Departement
   const [deptName, setDeptName] = useState('');
@@ -212,6 +215,9 @@ export const DatabasePage: React.FC = () => {
 
     setCatName('');
     setCatColor('#0B5E3B');
+    setCatSkuQuery('');
+    setCatSelectedSkus({});
+    setCatMissingSkus([]);
     setDeptName('');
 
     setUserNik('');
@@ -355,12 +361,35 @@ export const DatabasePage: React.FC = () => {
           }))
         );
       } else if (tab === 'categories') {
+        const catRows = rows.map((r) => ({
+          name: String(r.name ?? r.nama_kategori ?? r.NamaKategori ?? ''),
+          color: String(r.color ?? r.warna ?? r.Warna ?? '#0B5E3B'),
+          codes: String(
+            r.kode_barang ?? r.KodeBarang ?? r.material_codes ?? r.kode ?? r.Kode ?? ''
+          ),
+        }));
         res = await importCategories(
-          rows.map((r) => ({
-            name: String(r.name ?? r.nama_kategori ?? r.NamaKategori ?? ''),
-            color: String(r.color ?? r.warna ?? r.Warna ?? '#0B5E3B'),
-          }))
+          catRows.map(({ name, color }) => ({ name, color }))
         );
+        if (res.ok) {
+          for (const row of catRows) {
+            const targetCat = categories.find(
+              (c) => c.name.trim().toLowerCase() === row.name.trim().toLowerCase()
+            );
+            const codes = row.codes
+              .split(/[,;\n]+/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (targetCat && codes.length > 0) {
+              for (const code of codes) {
+                const mat = materials.find((m) => m.code.toLowerCase() === code.toLowerCase());
+                if (mat && mat.category_id !== targetCat.id) {
+                  await updateMaterial(mat.id, { category_id: targetCat.id });
+                }
+              }
+            }
+          }
+        }
       } else if (tab === 'departments') {
         res = await importDepartments(
           rows.map((r) => ({
@@ -917,6 +946,41 @@ export const DatabasePage: React.FC = () => {
                 if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan Kategori.' });
                 else {
                   const wasEdit = Boolean(editingId);
+                  const targetCatId =
+                    editingId ??
+                    categories.find((c) => c.name.trim().toLowerCase() === catName.trim().toLowerCase())?.id;
+                  if (targetCatId) {
+                    for (const [matId, limits] of Object.entries(catSelectedSkus)) {
+                      const mat = materials.find((x) => x.id === matId);
+                      if (!mat) continue;
+                      await updateMaterial(matId, {
+                        code: mat.code,
+                        name: mat.name,
+                        unit: mat.unit,
+                        aliases: mat.aliases ?? [],
+                        category_id: targetCatId,
+                        plant_code: mat.plant_code,
+                        default_storloc_id: mat.default_storloc_id,
+                        min_stock: parseLimitInput(limits.min),
+                        max_stock: parseLimitInput(limits.max),
+                      });
+                    }
+                    for (const m of materials) {
+                      if (m.category_id === targetCatId && !catSelectedSkus[m.id]) {
+                        await updateMaterial(m.id, {
+                          code: m.code,
+                          name: m.name,
+                          unit: m.unit,
+                          aliases: m.aliases ?? [],
+                          category_id: '',
+                          plant_code: m.plant_code,
+                          default_storloc_id: m.default_storloc_id,
+                          min_stock: m.min_stock ?? null,
+                          max_stock: m.max_stock ?? null,
+                        });
+                      }
+                    }
+                  }
                   resetForms();
                   setFeedback({
                     ok: true,
@@ -934,6 +998,239 @@ export const DatabasePage: React.FC = () => {
                 value={catName}
                 onChange={(e) => setCatName(e.target.value)}
               />
+              <div className="space-y-2 rounded-2xl border border-[#A7D7C5] bg-[#F5FBF8] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#0B5E3B]">
+                    Tandai SKU Barang &amp; Atur Min/Max ({Object.keys(catSelectedSkus).length} dipilih)
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const XLSX = await import('xlsx');
+                          const ws = XLSX.utils.aoa_to_sheet([
+                            ['code', 'min_stock', 'max_stock'],
+                            ['SP-BRG-6205', 5, 50],
+                            ['SP-VLV-4V210', 2, 20],
+                          ]);
+                          const wb = XLSX.utils.book_new();
+                          XLSX.utils.book_append_sheet(wb, ws, 'Template_SKU');
+                          XLSX.writeFile(wb, 'template-sku-kategori.xlsx');
+                          setFeedback({ ok: true, msg: 'Template SKU (template-sku-kategori.xlsx) berhasil diunduh.' });
+                        } catch {
+                          const csv = 'code;min_stock;max_stock\nSP-BRG-6205;5;50\nSP-VLV-4V210;2;20\n';
+                          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = 'template-sku-kategori.csv';
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          setFeedback({ ok: true, msg: 'Template SKU (CSV) berhasil diunduh.' });
+                        }
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0B5E3B] shadow-xs ring-1 ring-[#A7D7C5]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Template SKU
+                    </button>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0B5E3B] shadow-xs ring-1 ring-[#A7D7C5]">
+                    <Upload className="h-3.5 w-3.5" />
+                    Import SKU (Excel)
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const XLSX = await import('xlsx');
+                          const buf = await file.arrayBuffer();
+                          const wb = XLSX.read(buf);
+                          const ws = wb.Sheets[wb.SheetNames[0]];
+                          const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+                          const nextSelected = { ...catSelectedSkus };
+                          const missing: Array<{ code: string; min: string; max: string }> = [];
+                          for (const r of rows) {
+                            const rawCode = String(
+                              r.code ?? r.kode ?? r.kode_barang ?? r.KodeBarang ?? r.sku ?? r.SKU ?? ''
+                            ).trim();
+                            if (!rawCode) continue;
+                            const minVal = String(r.min_stock ?? r.stok_min ?? r.min ?? r.Min ?? '').trim();
+                            const maxVal = String(r.max_stock ?? r.stok_max ?? r.max ?? r.Max ?? '').trim();
+                            const mat = materials.find((m) => m.code.toLowerCase() === rawCode.toLowerCase());
+                            if (mat) {
+                              nextSelected[mat.id] = {
+                                min: minVal || (mat.min_stock != null ? String(mat.min_stock) : ''),
+                                max: maxVal || (mat.max_stock != null ? String(mat.max_stock) : ''),
+                              };
+                            } else {
+                              missing.push({ code: rawCode, min: minVal, max: maxVal });
+                            }
+                          }
+                          setCatSelectedSkus(nextSelected);
+                          setCatMissingSkus(missing);
+                        } catch {
+                          setFeedback({ ok: false, msg: 'Gagal membaca file Excel SKU.' });
+                        }
+                      }}
+                    />
+                  </label>
+                  </div>
+                </div>
+                <ClayInput
+                  type="search"
+                  placeholder="Cari SKU atau nama barang..."
+                  value={catSkuQuery}
+                  onChange={(e) => setCatSkuQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault();
+                  }}
+                />
+                <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                  {materials
+                    .filter((m) => {
+                      const qLower = catSkuQuery.trim().toLowerCase();
+                      if (!qLower) return true;
+                      return m.code.toLowerCase().includes(qLower) || m.name.toLowerCase().includes(qLower);
+                    })
+                    .sort((a, b) => {
+                      const aSel = catSelectedSkus[a.id] ? 1 : 0;
+                      const bSel = catSelectedSkus[b.id] ? 1 : 0;
+                      return bSel - aSel;
+                    })
+                    .slice(0, 60)
+                    .map((m) => {
+                      const checked = Boolean(catSelectedSkus[m.id]);
+                      const limits = catSelectedSkus[m.id] ?? {
+                        min: m.min_stock != null ? String(m.min_stock) : '',
+                        max: m.max_stock != null ? String(m.max_stock) : '',
+                      };
+                      return (
+                        <div key={m.id} className="rounded-xl bg-white p-2 text-xs ring-1 ring-[#D7EFE4]">
+                          <label className="flex cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setCatSelectedSkus((prev) => {
+                                  const next = { ...prev };
+                                  if (e.target.checked) {
+                                    next[m.id] = limits;
+                                  } else {
+                                    delete next[m.id];
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="h-4 w-4 accent-[#0B5E3B]"
+                            />
+                            <span className="font-mono font-extrabold text-[#0B5E3B]">{m.code}</span>
+                            <span className="truncate text-[#4C6B5D]">{m.name}</span>
+                            {m.category_id && m.category_id !== editingId && (() => {
+                              const otherCat = categories.find((c) => c.id === m.category_id);
+                              return otherCat ? (
+                                <span
+                                  className="ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                                  style={{ backgroundColor: otherCat.color || '#64748B' }}
+                                >
+                                  {otherCat.name}
+                                </span>
+                              ) : null;
+                            })()}
+                          </label>
+                          {checked && (
+                            <div className="mt-1.5 grid grid-cols-2 gap-2 pl-6">
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Min"
+                                value={limits.min}
+                                onChange={(e) =>
+                                  setCatSelectedSkus((prev) => ({
+                                    ...prev,
+                                    [m.id]: { ...limits, min: e.target.value },
+                                  }))
+                                }
+                                className="rounded-lg border border-[#A7D7C5] px-2 py-1 text-xs font-bold text-[#0B5E3B]"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Max"
+                                value={limits.max}
+                                onChange={(e) =>
+                                  setCatSelectedSkus((prev) => ({
+                                    ...prev,
+                                    [m.id]: { ...limits, max: e.target.value },
+                                  }))
+                                }
+                                className="rounded-lg border border-[#A7D7C5] px-2 py-1 text-xs font-bold text-[#0B5E3B]"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+                {catMissingSkus.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    <p className="font-extrabold">
+                      {catMissingSkus.length} SKU belum terdaftar di Master Barang:
+                    </p>
+                    <div className="max-h-28 space-y-1 overflow-y-auto">
+                      {catMissingSkus.map((item) => (
+                        <div key={item.code} className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold">{item.code}</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const targetCatId =
+                                  editingId ?? categories[0]?.id ?? 'cat-1';
+                                const addRes = await addMaterial({
+                                  code: item.code,
+                                  name: item.code,
+                                  unit: 'PCS',
+                                  category_id: targetCatId,
+                                  min_stock: parseLimitInput(item.min) ?? 5,
+                                  max_stock: parseLimitInput(item.max) ?? 50,
+                                  barcode: item.code,
+                                });
+                                if (addRes.ok) {
+                                  setCatMissingSkus((prev) => prev.filter((x) => x.code !== item.code));
+                                  setFeedback({ ok: true, msg: `SKU ${item.code} ditambahkan ke Master Barang.` });
+                                }
+                              }}
+                              className="rounded-lg bg-[#0B5E3B] px-2 py-1 text-[10px] font-bold text-white"
+                            >
+                              + Tambah Langsung
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTab('materials');
+                                setMatCode(item.code);
+                                setMatMin(item.min);
+                                setMatMax(item.max);
+                                setFormModalOpen(true);
+                              }}
+                              className="rounded-lg bg-white px-2 py-1 text-[10px] font-bold text-[#0B5E3B] ring-1 ring-[#A7D7C5]"
+                            >
+                              Manual
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
               <div className="space-y-2">
                 <label className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">
                   Warna Kategori (Kode Hex atau Palet Warna)
@@ -1185,7 +1482,7 @@ export const DatabasePage: React.FC = () => {
                 <option value="secondary-asc">{dbSortLabels.sAsc}</option>
                 <option value="secondary-desc">{dbSortLabels.sDesc}</option>
               </select>
-              <div className="relative flex-1 sm:w-56">
+              <div className="relative w-full min-w-[200px] sm:w-56 sm:flex-none">
                 <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B5E3B]" />
                 <input
                   type="search"
@@ -1194,7 +1491,7 @@ export const DatabasePage: React.FC = () => {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Cari di tabel..."
                   style={{ paddingLeft: '2.3rem' }}
-                  className="clay-input min-h-[44px] py-2 text-xs"
+                  className="clay-input min-h-[44px] w-full py-2 pr-3 text-xs"
                 />
               </div>
             </div>
@@ -1564,6 +1861,18 @@ export const DatabasePage: React.FC = () => {
                           setEditingId(c.id);
                           setCatName(c.name);
                           setCatColor(c.color || '#0B5E3B');
+                          const initialSelected: Record<string, { min: string; max: string }> = {};
+                          for (const m of materials) {
+                            if (m.category_id === c.id) {
+                              initialSelected[m.id] = {
+                                min: m.min_stock != null ? String(m.min_stock) : '',
+                                max: m.max_stock != null ? String(m.max_stock) : '',
+                              };
+                            }
+                          }
+                          setCatSelectedSkus(initialSelected);
+                          setCatMissingSkus([]);
+                          setCatSkuQuery('');
                           setFeedback(null);
                         }}
                         className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B]"

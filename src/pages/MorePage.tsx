@@ -22,6 +22,7 @@ import { ClayCard } from '../components/clay/ClayCard';
 import { ClayInput } from '../components/clay/ClayInput';
 import { DesignSystemShowcase } from '../components/clay/DesignSystemShowcase';
 import { SupervisorStoragePanel } from '../components/SupervisorStoragePanel';
+import { OfflineQueuePanel } from '../components/OfflineQueuePanel';
 import { useInvora } from '../lib/store';
 import { usePwaInstall } from '../pwa/registerSw';
 
@@ -350,6 +351,9 @@ export const MorePage: React.FC<MorePageProps> = ({ onGoHandover, onGoLabels, on
           </ClayButton>
         </ClayCard>
       </div>
+
+      {/* Panel Antrean Transaksi Lokal (Lihat & Update Manual ke D1) */}
+      <OfflineQueuePanel />
 
       {/* Panel Supervisor Storage, Rotasi & Reset 10 DB D1 (Admin & Pengawas) */}
       {storageOpen && permissions.canAccessUserDatabase && <SupervisorStoragePanel />}

@@ -28,6 +28,7 @@ interface LabelsPageProps {
 interface PreviewLabelInstance {
   instanceId: string;
   label: MaterialLabel;
+  categoryId?: string;
 }
 
 function getContrastTextColor(hex: string): string {
@@ -67,6 +68,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
 
   const [tab, setTab] = useState<'material-label' | 'rack-qr' | 'item-qr'>('material-label');
   const [materialId, setMaterialId] = useState(initialMaterialId);
+  const [labelCategoryId, setLabelCategoryId] = useState('');
   const [rackId, setRackId] = useState('');
   const [storlocId, setStorlocId] = useState('');
   const [qty, setQty] = useState('1');
@@ -74,34 +76,80 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
   const [requesterName, setRequesterName] = useState('');
   const [notes, setNotes] = useState('');
 
-  const [draftQueue, setDraftQueue] = useState<(CreateLabelItemInput & { id: string })[]>([]);
-  const [previewItems, setPreviewItems] = useState<PreviewLabelInstance[]>([]);
+  const [draftQueue, setDraftQueue] = useState<(CreateLabelItemInput & { id: string; categoryId?: string })[]>([]);
+  const previewStorageKey = `invora_label_preview_${currentUser?.nik || 'guest'}`;
+  const [previewItems, setPreviewItems] = useState<PreviewLabelInstance[]>(() => {
+    try {
+      const raw = localStorage.getItem(`invora_label_preview_${currentUser?.nik || 'guest'}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as PreviewLabelInstance[] | { items?: PreviewLabelInstance[] };
+        const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : null;
+        if (items) return items;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
   const previewSeededRef = useRef(false);
+  const previewHydratedFromStorageRef = useRef(false);
   const [selectedPreviewIds, setSelectedPreviewIds] = useState<string[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddMatId, setQuickAddMatId] = useState('');
-  const [labelPlantCode, setLabelPlantCode] = useState(plants[0]?.code ?? 'P101');
-  const [rackPlantCode, setRackPlantCode] = useState(plants[0]?.code ?? 'P101');
+  const [labelPlantCode, setLabelPlantCode] = useState('');
+  const [rackPlantCode, setRackPlantCode] = useState('');
+  const [paperTemplate, setPaperTemplate] = useState<'label-103' | 'a4'>(() => {
+    try {
+      return localStorage.getItem('invora_label_paper_template') === 'a4' ? 'a4' : 'label-103';
+    } catch {
+      return 'label-103';
+    }
+  });
   const [selectedRackIds, setSelectedRackIds] = useState<string[]>(() => racks.slice(0, 4).map((r) => r.id));
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(() => materials.slice(0, 4).map((m) => m.id));
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!rackPlantCode && plants[0]?.code) {
-      setRackPlantCode(plants[0].code);
+    try {
+      localStorage.setItem('invora_label_paper_template', paperTemplate);
+    } catch {
+      // ignore storage errors
     }
-    if (!labelPlantCode && plants[0]?.code) {
-      setLabelPlantCode(plants[0].code);
-    }
-  }, [plants, rackPlantCode, labelPlantCode]);
+  }, [paperTemplate]);
 
   useEffect(() => {
-    if (!previewSeededRef.current && labels.length > 0) {
+    try {
+      const raw = localStorage.getItem(previewStorageKey);
+      if (raw !== null) {
+        previewSeededRef.current = true;
+        previewHydratedFromStorageRef.current = true;
+        const parsed = JSON.parse(raw) as PreviewLabelInstance[] | { items?: PreviewLabelInstance[] };
+        const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+        setPreviewItems(items);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    previewHydratedFromStorageRef.current = true;
+  }, [previewStorageKey]);
+
+  useEffect(() => {
+    if (!previewSeededRef.current && previewHydratedFromStorageRef.current && labels.length > 0) {
       previewSeededRef.current = true;
       setPreviewItems(labels.slice(0, 6).map((label) => ({ instanceId: crypto.randomUUID(), label })));
     }
   }, [labels]);
+
+  useEffect(() => {
+    if (!previewSeededRef.current) return;
+    try {
+      localStorage.setItem(previewStorageKey, JSON.stringify({ items: previewItems }));
+    } catch {
+      // ignore storage errors
+    }
+  }, [previewItems, previewStorageKey]);
 
   useEffect(() => {
     if (initialMaterialId) {
@@ -250,6 +298,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
     const newEntries = Array.from({ length: check.count }, () => ({
       id: crypto.randomUUID(),
       ...check.item,
+      categoryId: labelCategoryId,
     }));
 
     setDraftQueue((prev) => [...prev, ...newEntries]);
@@ -260,16 +309,18 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
   const handleSaveAndPreview = async () => {
     setFeedback(null);
     let itemsToProcess: CreateLabelItemInput[] = [];
+    let categoryIdsToApply: (string | undefined)[] = [];
     if (draftQueue.length > 0) {
       itemsToProcess = draftQueue.map(({ materialId: mId, rackId: rId, storlocId: sId, plantCode: pCode, qty: q, requesterName: req, notes: n }) => ({
         materialId: mId,
         rackId: rId,
         storlocId: sId,
-        plantCode: pCode || labelPlantCode || plants[0]?.code || 'P101',
+        plantCode: pCode || labelPlantCode || plants[0]?.code || '',
         qty: q,
         requesterName: req,
         notes: n,
       }));
+      categoryIdsToApply = draftQueue.map((d) => d.categoryId);
     } else {
       const check = validateLabelForm();
       if (!check.ok) {
@@ -277,6 +328,7 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
         return;
       }
       itemsToProcess = Array.from({ length: check.count }, () => ({ ...check.item }));
+      categoryIdsToApply = Array.from({ length: check.count }, () => labelCategoryId);
     }
 
     const ok = await confirmAction({
@@ -296,20 +348,30 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
       return;
     }
 
-    const newInstances: PreviewLabelInstance[] = res.labels.map((label) => ({
+    const newInstances: PreviewLabelInstance[] = res.labels.map((label, idx) => ({
       instanceId: crypto.randomUUID(),
       label,
+      categoryId: categoryIdsToApply[idx],
     }));
     previewSeededRef.current = true;
     setPreviewItems((prev) => [...newInstances, ...prev]);
     setDraftQueue([]);
-    setFeedback({ ok: true, msg: `${res.labels.length} stiker Label 103 (63×31 mm • 3×4) ditambahkan ke pratinjau.` });
+    setFeedback({
+      ok: true,
+      msg: `${res.labels.length} stiker ${
+        paperTemplate === 'a4' ? 'Kertas A4 (63×35 mm • 3×7)' : 'Label 103 (63×31 mm • 3×4)'
+      } ditambahkan ke pratinjau.`,
+    });
   };
 
   const handleDuplicatePreview = (item: PreviewLabelInstance) => {
     setPreviewItems((prev) => {
       const idx = prev.findIndex((p) => p.instanceId === item.instanceId);
-      const copy: PreviewLabelInstance = { instanceId: crypto.randomUUID(), label: item.label };
+      const copy: PreviewLabelInstance = {
+        instanceId: crypto.randomUUID(),
+        label: item.label,
+        categoryId: item.categoryId,
+      };
       if (idx < 0) return [copy, ...prev];
       const next = [...prev];
       next.splice(idx + 1, 0, copy);
@@ -390,6 +452,20 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
       danger: false,
     });
     if (!ok) return;
+    const root = document.documentElement;
+    const wasDark = root.classList.contains('dark');
+    if (wasDark) {
+      root.classList.remove('dark');
+      const restoreDark = () => {
+        root.classList.add('dark');
+      };
+      window.addEventListener('afterprint', restoreDark, { once: true });
+      window.print();
+      window.setTimeout(() => {
+        if (!root.classList.contains('dark')) root.classList.add('dark');
+      }, 1500);
+      return;
+    }
     window.print();
   };
 
@@ -480,10 +556,12 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                     setRackId(topRow.stock.rack_id);
                     setStorlocId(topRow.stock.storloc_id);
                     setLabelPlantCode(topRow.stock.plant_code);
+                    setLabelCategoryId(mat?.category_id ?? '');
                   } else if (mat) {
                     setRackId('');
                     setStorlocId(mat.default_storloc_id);
                     setLabelPlantCode(mat.plant_code);
+                    setLabelCategoryId(mat.category_id ?? '');
                   }
                 }}
               />
@@ -593,12 +671,25 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <ClaySelect
+                label="Kategori"
+                value={labelCategoryId}
+                onChange={(e) => setLabelCategoryId(e.target.value)}
+              >
+                <option value="">-- Tanpa Kategori --</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </ClaySelect>
               <ClaySelect
                 label="Plant (Wajib)"
                 value={labelPlantCode}
                 onChange={(e) => setLabelPlantCode(e.target.value)}
               >
+                <option value="">-- Pilih Plant --</option>
                 {plants.map((p) => (
                   <option key={p.code} value={p.code}>
                     {p.code} - {p.name}
@@ -697,18 +788,37 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
           <ClayCard className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-extrabold uppercase text-[#0B5E3B]">Pilih Rak untuk Dicetak ({selectedRackIds.length})</p>
-              <ClayButton variant="primary" onClick={() => void handleConfirmPrint(`QR Rak (${selectedRackIds.length} rak)`)} className="px-3 text-xs">
-                <Printer className="h-4 w-4" />
-                Cetak / PDF
-              </ClayButton>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl bg-[#E8F6F0] p-1 text-[11px] font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setPaperTemplate('label-103')}
+                    className={`min-h-[36px] rounded-lg px-2.5 py-1 transition ${
+                      paperTemplate === 'label-103' ? 'bg-[#0B5E3B] text-white' : 'text-[#0B5E3B]'
+                    }`}
+                  >
+                    Label 103
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaperTemplate('a4')}
+                    className={`min-h-[36px] rounded-lg px-2.5 py-1 transition ${
+                      paperTemplate === 'a4' ? 'bg-[#0B5E3B] text-white' : 'text-[#0B5E3B]'
+                    }`}
+                  >
+                    A4
+                  </button>
+                </div>
+                <ClayButton
+                  variant="primary"
+                  onClick={() => void handleConfirmPrint(`QR Rak - ${paperTemplate === 'a4' ? 'A4' : 'Label 103'} (${selectedRackIds.length} rak)`)}
+                  className="px-3 text-xs"
+                >
+                  <Printer className="h-4 w-4" />
+                  Cetak / PDF
+                </ClayButton>
+              </div>
             </div>
-            <ClaySelect label="Pilih Plant" value={rackPlantCode} onChange={(e) => setRackPlantCode(e.target.value)}>
-              {plants.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.code} - {p.name}
-                </option>
-              ))}
-            </ClaySelect>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {racks.map((r) => {
                 const active = selectedRackIds.includes(r.id);
@@ -732,14 +842,40 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
 
         {tab === 'item-qr' && (
           <ClayCard className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-extrabold uppercase text-[#0B5E3B]">
                 1 Kode Barang = 1 QR Statis ({selectedItemIds.length})
               </p>
-              <ClayButton variant="primary" onClick={() => void handleConfirmPrint(`QR Barang (${selectedItemIds.length} barang)`)} className="px-3 text-xs">
-                <Printer className="h-4 w-4" />
-                Cetak / PDF
-              </ClayButton>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl bg-[#E8F6F0] p-1 text-[11px] font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setPaperTemplate('label-103')}
+                    className={`min-h-[36px] rounded-lg px-2.5 py-1 transition ${
+                      paperTemplate === 'label-103' ? 'bg-[#0B5E3B] text-white' : 'text-[#0B5E3B]'
+                    }`}
+                  >
+                    Label 103
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaperTemplate('a4')}
+                    className={`min-h-[36px] rounded-lg px-2.5 py-1 transition ${
+                      paperTemplate === 'a4' ? 'bg-[#0B5E3B] text-white' : 'text-[#0B5E3B]'
+                    }`}
+                  >
+                    A4
+                  </button>
+                </div>
+                <ClayButton
+                  variant="primary"
+                  onClick={() => void handleConfirmPrint(`QR Barang - ${paperTemplate === 'a4' ? 'A4' : 'Label 103'} (${selectedItemIds.length} barang)`)}
+                  className="px-3 text-xs"
+                >
+                  <Printer className="h-4 w-4" />
+                  Cetak / PDF
+                </ClayButton>
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {materials.map((m) => {
@@ -773,21 +909,54 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                     Pratinjau Stiker Label Material ({previewItems.length})
                   </h2>
                   <span className="mt-0.5 inline-block rounded-full bg-[#E8F6F0] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0B5E3B]">
-                    Label 103 (63 × 31 mm • 3 Kolom × 4 Baris • A4)
+                    {paperTemplate === 'a4'
+                      ? 'Kertas A4 (63 × 35 mm • 3 Kolom × 7 Baris • 21/lembar)'
+                      : 'Label 103 (63 × 31 mm • 3 Kolom × 4 Baris • 12/lembar)'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-xl bg-[#E8F6F0] p-1 text-xs font-extrabold" role="group" aria-label="Pilih Template Kertas">
+                    <button
+                      type="button"
+                      onClick={() => setPaperTemplate('label-103')}
+                      className={`min-h-[38px] rounded-lg px-3 py-1 transition ${
+                        paperTemplate === 'label-103' ? 'bg-[#0B5E3B] text-white shadow-2xs' : 'text-[#0B5E3B]'
+                      }`}
+                    >
+                      Label 103
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaperTemplate('a4')}
+                      className={`min-h-[38px] rounded-lg px-3 py-1 transition ${
+                        paperTemplate === 'a4' ? 'bg-[#0B5E3B] text-white shadow-2xs' : 'text-[#0B5E3B]'
+                      }`}
+                    >
+                      A4
+                    </button>
+                  </div>
                   {!isReadOnlyLabel && (
                     <ClayButton variant="mint" onClick={() => setQuickAddOpen((v) => !v)} className="px-3 text-xs">
                       <Plus className="h-4 w-4" />
                       Tambah Label
                     </ClayButton>
                   )}
-                  <ClayButton variant="dark" onClick={() => void handleConfirmPrint(`Label 103 (${selectedPreviewIds.length > 0 ? selectedPreviewIds.length : previewItems.length} stiker)`)} disabled={previewItems.length === 0} className="px-3 text-xs">
+                  <ClayButton
+                    variant="dark"
+                    onClick={() =>
+                      void handleConfirmPrint(
+                        `${paperTemplate === 'a4' ? 'Kertas A4' : 'Label 103'} (${
+                          selectedPreviewIds.length > 0 ? selectedPreviewIds.length : previewItems.length
+                        } stiker)`
+                      )
+                    }
+                    disabled={previewItems.length === 0}
+                    className="px-3 text-xs"
+                  >
                     <Printer className="h-4 w-4" />
                     {selectedPreviewIds.length > 0
                       ? `Cetak Terpilih (${selectedPreviewIds.length})`
-                      : `Cetak Label 103 (${previewItems.length})`}
+                      : `Cetak ${paperTemplate === 'a4' ? 'A4' : 'Label 103'} (${previewItems.length})`}
                   </ClayButton>
                 </div>
               </div>
@@ -873,8 +1042,10 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
               </ClayCard>
             ) : (
               <div className="space-y-4">
-                {Array.from({ length: Math.ceil(previewItems.length / 12) }, (_, sheetIdx) => {
-                  const sheetItems = previewItems.slice(sheetIdx * 12, (sheetIdx + 1) * 12);
+                {(() => {
+                  const itemsPerSheet = paperTemplate === 'a4' ? 21 : 12;
+                  return Array.from({ length: Math.ceil(previewItems.length / itemsPerSheet) }, (_, sheetIdx) => {
+                  const sheetItems = previewItems.slice(sheetIdx * itemsPerSheet, (sheetIdx + 1) * itemsPerSheet);
                   const sheetHasPrintable =
                     selectedPreviewIds.length === 0 ||
                     sheetItems.some((item) => selectedPreviewIds.includes(item.instanceId));
@@ -884,18 +1055,19 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                       key={`sheet-${sheetIdx}`}
                       className={`label-103-sheet ${!sheetHasPrintable ? 'no-print' : ''}`}
                     >
-                      {previewItems.length > 12 && (
+                      {previewItems.length > itemsPerSheet && (
                         <p className="no-print mb-2 text-[11px] font-extrabold uppercase text-[#4C6B5D]">
                           Lembar {sheetIdx + 1} ({sheetItems.length} stiker)
                         </p>
                       )}
-                      <div className="label-103-grid">
+                      <div className={`label-103-grid ${paperTemplate === 'a4' ? 'paper-template-a4' : ''}`}>
                         {sheetItems.map((item) => {
                   const lbl = item.label;
                   const sl = storlocsById.get(lbl.storloc_id);
                   const pl = plantsByCode.get(lbl.plant_code);
                   const mat = materialsById.get(lbl.material_id);
-                  const cat = mat ? categoriesById.get(mat.category_id) : undefined;
+                  const effectiveCatId = item.categoryId !== undefined ? item.categoryId : mat?.category_id;
+                  const cat = effectiveCatId ? categoriesById.get(effectiveCatId) : undefined;
                   const slColor = sl?.color || '#0B5E3B';
                   const plColor = pl?.color || '#0B5E3B';
                   const catColor = cat?.color || '#0B5E3B';
@@ -1013,6 +1185,9 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                                   {cat.name}
                                 </span>
                               )}
+                              <span className="max-w-full truncate text-[6.5px] font-bold text-[#1F2937]">
+                                Op: {lbl.operator_name}
+                              </span>
                             </div>
                             <p className="truncate font-mono text-[9.5px] font-extrabold text-black">
                               {lbl.material_code}
@@ -1025,11 +1200,18 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                               {lbl.requester_name ? ` • ${lbl.requester_name}` : ''}
                             </p>
                             {lbl.notes && (
-                              <p className="truncate text-[6.5px] text-[#1F2937]">Ket: {lbl.notes}</p>
+                              <p
+                                className={`break-words whitespace-normal leading-[1.12] text-[#1F2937] ${
+                                  lbl.notes.length > 60
+                                    ? 'text-[5px]'
+                                    : lbl.notes.length > 35
+                                      ? 'text-[5.5px]'
+                                      : 'text-[6.5px]'
+                                }`}
+                              >
+                                Ket: {lbl.notes}
+                              </p>
                             )}
-                            <p className="truncate text-[6.5px] font-bold text-[#1F2937]">
-                              Op: {lbl.operator_name}
-                            </p>
                           </div>
                           <div
                             className="label-103-qr rounded-md p-0.5"
@@ -1048,52 +1230,41 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
                       </div>
                     </div>
                   );
-                })}
+                });
+                })()}
               </div>
             )}
           </>
         )}
 
         {tab === 'rack-qr' && (
-          <div className="label-103-grid">
+          <div className={`label-103-grid ${paperTemplate === 'a4' ? 'paper-template-a4' : ''}`}>
             {racks
               .filter((r) => selectedRackIds.includes(r.id))
               .map((r) => {
-                const selectedPlant = plantsByCode.get(rackPlantCode) ?? plants[0];
-                const plColor = selectedPlant?.color || '#0B5E3B';
+                const bwColor = '#111827';
                 return (
-                  <div key={r.id} className="label-103-card" style={{ background: plColor }}>
+                  <div key={r.id} className="label-103-card" style={{ background: bwColor }}>
                     <div className="label-103-rotated">
                       <div className="label-103-accent-bar" aria-hidden="true">
                         <span
                           style={{
                             flex: 1,
-                            backgroundColor: plColor,
-                            boxShadow: `inset 0 0 0 999px ${plColor}`,
+                            backgroundColor: bwColor,
+                            boxShadow: `inset 0 0 0 999px ${bwColor}`,
                           }}
                         />
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <span
-                          className="label-103-pill inline-block rounded-md px-2 py-0.5 font-mono text-[8.5px] font-black tracking-wide shadow-2xs"
-                          style={{
-                            backgroundColor: plColor,
-                            color: getContrastTextColor(plColor),
-                            boxShadow: `inset 0 0 0 999px ${plColor}`,
-                            border: `1.5px solid ${plColor}`,
-                          }}
-                        >
-                          {selectedPlant?.code ?? rackPlantCode}
-                        </span>
                         <p className="font-mono text-sm font-extrabold text-black">{r.code}</p>
                         <p className="truncate text-[9px] font-bold text-black">Rak: {r.rack_name}</p>
                         <p className="text-[8px] text-[#1F2937]">{r.level}</p>
                       </div>
                       <div
                         className="label-103-qr rounded-md p-0.5"
-                        style={{ border: `1.5px solid ${plColor}` }}
+                        style={{ border: `1.5px solid ${bwColor}` }}
                       >
-                        <QrImage value={r.qr_code} size={74} color={plColor} />
+                        <QrImage value={r.qr_code} size={74} color={bwColor} />
                       </div>
                     </div>
                   </div>
@@ -1103,95 +1274,35 @@ export const LabelsPage: React.FC<LabelsPageProps> = ({ initialMaterialId = '' }
         )}
 
         {tab === 'item-qr' && (
-          <div className="label-103-grid">
+          <div className={`label-103-grid ${paperTemplate === 'a4' ? 'paper-template-a4' : ''}`}>
             {materials
               .filter((m) => selectedItemIds.includes(m.id))
               .map((m) => {
-                const sl = storlocsById.get(m.default_storloc_id);
-                const pl = plantsByCode.get(m.plant_code);
-                const cat = categoriesById.get(m.category_id);
-                const slColor = sl?.color || '#0B5E3B';
-                const plColor = pl?.color || '#0B5E3B';
-                const catColor = cat?.color || '#0B5E3B';
+                const bwColor = '#111827';
                 return (
                   <div
                     key={m.id}
                     className="label-103-card"
-                    style={{ background: buildLabelFrameBackground(plColor, slColor, cat ? catColor : undefined) }}
+                    style={{ background: bwColor }}
                   >
                     <div className="label-103-rotated">
                       <div className="label-103-accent-bar" aria-hidden="true">
                         <span
                           style={{
-                            width: cat ? '26%' : '32%',
-                            backgroundColor: plColor,
-                            boxShadow: `inset 0 0 0 999px ${plColor}`,
-                          }}
-                        />
-                        <span
-                          style={{
                             flex: 1,
-                            backgroundColor: slColor,
-                            boxShadow: `inset 0 0 0 999px ${slColor}`,
+                            backgroundColor: bwColor,
+                            boxShadow: `inset 0 0 0 999px ${bwColor}`,
                           }}
                         />
-                        {cat && (
-                          <span
-                            style={{
-                              width: '30%',
-                              backgroundColor: catColor,
-                              boxShadow: `inset 0 0 0 999px ${catColor}`,
-                            }}
-                          />
-                        )}
                       </div>
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span
-                            className="label-103-pill rounded px-1.5 py-[1.5px] font-mono text-[7px] font-black tracking-wide"
-                            style={{
-                              backgroundColor: plColor,
-                              color: getContrastTextColor(plColor),
-                              boxShadow: `inset 0 0 0 999px ${plColor}`,
-                              border: '1px solid rgba(17, 24, 39, 0.16)',
-                            }}
-                          >
-                            {m.plant_code}
-                          </span>
-                          <span
-                            className="label-103-pill truncate rounded px-1.5 py-[1.5px] font-mono text-[7px] font-black tracking-wide"
-                            style={{
-                              backgroundColor: slColor,
-                              color: getContrastTextColor(slColor),
-                              boxShadow: `inset 0 0 0 999px ${slColor}`,
-                              border: '1px solid rgba(17, 24, 39, 0.16)',
-                            }}
-                          >
-                            {sl?.code ?? '-'}
-                          </span>
-                          {cat && (
-                            <span
-                              className="label-103-pill max-w-full truncate rounded px-1.5 py-[1.5px] text-[7px] font-black tracking-wide"
-                              style={{
-                                backgroundColor: catColor,
-                                color: getContrastTextColor(catColor),
-                                boxShadow: `inset 0 0 0 999px ${catColor}`,
-                                border: '1px solid rgba(17, 24, 39, 0.16)',
-                              }}
-                            >
-                              {cat.name}
-                            </span>
-                          )}
-                        </div>
-                        <p className="truncate font-mono text-[10px] font-extrabold text-black">{m.code}</p>
-                        <p className="line-clamp-2 text-[9px] font-extrabold leading-tight text-black">{m.name}</p>
-                        <p className="text-[8px] font-semibold text-black">Satuan: {m.unit}</p>
+                      <div className="min-w-0 flex-1 flex flex-col justify-center space-y-0.5">
+                        <p className="truncate font-mono text-sm font-extrabold text-black">{m.code}</p>
                       </div>
                       <div
                         className="label-103-qr rounded-md p-0.5"
-                        style={{ border: `1.5px solid ${slColor}` }}
+                        style={{ border: `1.5px solid ${bwColor}` }}
                       >
-                        <QrImage value={`INVORA:ITEM:${m.code}`} size={72} color="#111827" />
+                        <QrImage value={`INVORA:ITEM:${m.code}`} size={72} color={bwColor} />
                       </div>
                     </div>
                   </div>

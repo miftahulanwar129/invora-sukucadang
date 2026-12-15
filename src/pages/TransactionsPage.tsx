@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   ArrowLeftRight,
   CheckCircle2,
   ClipboardList,
+  Copy,
   History,
   Lock,
   Pencil,
@@ -39,6 +41,39 @@ interface LineDraft {
   bonanItemId?: string;
   qtyReturned?: number;
 }
+
+interface ArchivedBonanDraft {
+  id: string;
+  savedAt: string;
+  bonanNo: string;
+  editingBonanNo: string | null;
+  noMesin: string;
+  noSpk: string;
+  deptId: string;
+  receiver: string;
+  pic: string;
+  reason: string;
+  lines: LineDraft[];
+}
+
+const hasBonanContent = (d: {
+  noMesin: string;
+  noSpk: string;
+  deptId: string;
+  receiver: string;
+  pic: string;
+  reason: string;
+  lines: LineDraft[];
+}): boolean =>
+  Boolean(
+    d.noMesin.trim() ||
+      d.noSpk.trim() ||
+      d.deptId.trim() ||
+      d.receiver.trim() ||
+      d.pic.trim() ||
+      d.reason.trim() ||
+      d.lines.some((l) => l.materialId || l.rackId || l.storlocId)
+  );
 
 const makeEmptyLine = (defaultPlant = ''): LineDraft => ({
   id: crypto.randomUUID(),
@@ -115,6 +150,17 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [bonanReason, setBonanReason] = useState('');
   const [bonanLines, setBonanLines] = useState<LineDraft[]>([makeEmptyLine()]);
   const [editingBonanNo, setEditingBonanNo] = useState<string | null>(null);
+  const [archivedBonans, setArchivedBonans] = useState<ArchivedBonanDraft[]>([]);
+  const [bonanDraftRestored, setBonanDraftRestored] = useState(false);
+  const [archiveListOpen, setArchiveListOpen] = useState(false);
+  const [activeArchiveId, setActiveArchiveId] = useState<string | null>(null);
+  const bonanStorageUserKey = currentUser?.nik || 'guest';
+  const bonanDraftStorageKey = `invora_bonan_draft_${bonanStorageUserKey}`;
+  const bonanArchiveStorageKey = `invora_bonan_archives_${bonanStorageUserKey}`;
+  const latestBonanDraftRef = React.useRef<ArchivedBonanDraft | null>(null);
+  const activeArchiveIdRef = React.useRef<string | null>(null);
+  const justSubmittedBonanRef = React.useRef(false);
+  const draftHydratedRef = React.useRef(false);
 
   // State Mutasi
   const [mutMatId, setMutMatId] = useState('');
@@ -165,6 +211,181 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       }
     }
   }, [initialMaterialId, materials]);
+
+  useEffect(() => {
+    try {
+      const rawArchives = localStorage.getItem(bonanArchiveStorageKey);
+      if (rawArchives) {
+        const parsed = JSON.parse(rawArchives) as ArchivedBonanDraft[];
+        if (Array.isArray(parsed)) setArchivedBonans(parsed);
+      }
+      const rawDraft = localStorage.getItem(bonanDraftStorageKey);
+      if (rawDraft) {
+        const saved = JSON.parse(rawDraft) as ArchivedBonanDraft;
+        if (saved && hasBonanContent(saved)) {
+          setEditingBonanNo(saved.editingBonanNo ?? null);
+          if (saved.editingBonanNo || saved.bonanNo) setBonanNo(saved.bonanNo);
+          setBonanNoMesin(saved.noMesin || '');
+          setBonanSpk(saved.noSpk || '');
+          setBonanDeptId(saved.deptId || '');
+          setBonanReceiver(saved.receiver || '');
+          setBonanPic(saved.pic || '');
+          setBonanReason(saved.reason || '');
+          setBonanLines(saved.lines?.length ? saved.lines : [makeEmptyLine()]);
+          setActiveArchiveId(saved.id || null);
+          activeArchiveIdRef.current = saved.id || null;
+          setBonanDraftRestored(true);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      draftHydratedRef.current = true;
+    }
+  }, [bonanArchiveStorageKey, bonanDraftStorageKey]);
+
+  const upsertBonanArchive = React.useCallback(
+    (draft: ArchivedBonanDraft) => {
+      setArchivedBonans((prev) => {
+        const filtered = prev.filter((item) => item.id !== draft.id);
+        const next = [draft, ...filtered].slice(0, 15);
+        try {
+          localStorage.setItem(bonanArchiveStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    [bonanArchiveStorageKey]
+  );
+
+  const removeBonanArchive = React.useCallback(
+    (id: string) => {
+      setArchivedBonans((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        try {
+          localStorage.setItem(bonanArchiveStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    [bonanArchiveStorageKey]
+  );
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    const payload: ArchivedBonanDraft = {
+      id: activeArchiveIdRef.current || crypto.randomUUID(),
+      savedAt: new Date().toISOString(),
+      bonanNo,
+      editingBonanNo,
+      noMesin: bonanNoMesin,
+      noSpk: bonanSpk,
+      deptId: bonanDeptId,
+      receiver: bonanReceiver,
+      pic: bonanPic,
+      reason: bonanReason,
+      lines: bonanLines,
+    };
+    if (hasBonanContent(payload)) {
+      activeArchiveIdRef.current = payload.id;
+      latestBonanDraftRef.current = payload;
+      justSubmittedBonanRef.current = false;
+      try {
+        localStorage.setItem(bonanDraftStorageKey, JSON.stringify(payload));
+      } catch {
+        // ignore storage errors
+      }
+    } else {
+      latestBonanDraftRef.current = null;
+      try {
+        localStorage.removeItem(bonanDraftStorageKey);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [
+    bonanNo,
+    editingBonanNo,
+    bonanNoMesin,
+    bonanSpk,
+    bonanDeptId,
+    bonanReceiver,
+    bonanPic,
+    bonanReason,
+    bonanLines,
+    bonanDraftStorageKey,
+  ]);
+
+  // Auto-archive draft Bonan jika user berpindah halaman / kembali sebelum submit
+  useEffect(() => {
+    return () => {
+      const draft = latestBonanDraftRef.current;
+      if (!draft || justSubmittedBonanRef.current || !hasBonanContent(draft)) return;
+      try {
+        const raw = localStorage.getItem(bonanArchiveStorageKey);
+        const existing = raw ? (JSON.parse(raw) as ArchivedBonanDraft[]) : [];
+        const list = Array.isArray(existing) ? existing : [];
+        const next = [draft, ...list.filter((item) => item.id !== draft.id)].slice(0, 15);
+        localStorage.setItem(bonanArchiveStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    };
+  }, [bonanArchiveStorageKey]);
+
+  const resetBonanForm = () => {
+    setEditingBonanNo(null);
+    setBonanLines([makeEmptyLine()]);
+    setBonanNoMesin('');
+    setBonanSpk('');
+    setBonanDeptId('');
+    setBonanReceiver('');
+    setBonanPic('');
+    setBonanReason('');
+    setBonanDraftRestored(false);
+    setActiveArchiveId(null);
+    activeArchiveIdRef.current = null;
+    latestBonanDraftRef.current = null;
+    try {
+      localStorage.removeItem(bonanDraftStorageKey);
+    } catch {
+      // ignore storage errors
+    }
+    void getNextBonanNumber().then(setBonanNo);
+  };
+
+  const handleArchiveCurrentBonan = () => {
+    const draft = latestBonanDraftRef.current;
+    if (!draft || !hasBonanContent(draft)) {
+      setFeedback({ ok: false, msg: 'Form Bonan masih kosong, belum ada yang perlu diarsipkan.' });
+      return;
+    }
+    upsertBonanArchive({ ...draft, savedAt: new Date().toISOString() });
+    resetBonanForm();
+    setArchiveListOpen(true);
+    setFeedback({ ok: true, msg: 'Draft Bonan berhasil diarsipkan. Anda dapat memulihkannya kapan saja.' });
+  };
+
+  const handleRestoreArchivedBonan = (draft: ArchivedBonanDraft) => {
+    setEditingBonanNo(draft.editingBonanNo ?? null);
+    if (draft.editingBonanNo || draft.bonanNo) setBonanNo(draft.bonanNo);
+    setBonanNoMesin(draft.noMesin || '');
+    setBonanSpk(draft.noSpk || '');
+    setBonanDeptId(draft.deptId || '');
+    setBonanReceiver(draft.receiver || '');
+    setBonanPic(draft.pic || '');
+    setBonanReason(draft.reason || '');
+    setBonanLines(draft.lines?.length ? draft.lines : [makeEmptyLine()]);
+    setActiveArchiveId(draft.id);
+    activeArchiveIdRef.current = draft.id;
+    setBonanDraftRestored(true);
+    setTab('OUT');
+    setFeedback({ ok: true, msg: `Arsip Bonan ${draft.editingBonanNo || draft.bonanNo || ''} dipulihkan.` });
+  };
 
   useEffect(() => {
     if (tab === 'OUT' && permissions.canTransact && !editingBonanNo) {
@@ -713,6 +934,28 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     return null;
   };
 
+  const duplicateLine = (
+    setLines: React.Dispatch<React.SetStateAction<LineDraft[]>>,
+    lineId: string
+  ) => {
+    setLines((prev) => {
+      const idx = prev.findIndex((item) => item.id === lineId);
+      if (idx === -1) return prev;
+      const source = prev[idx];
+      const copy: LineDraft = {
+        id: crypto.randomUUID(),
+        materialId: source.materialId,
+        rackId: source.rackId,
+        storlocId: source.storlocId,
+        plantCode: source.plantCode,
+        qty: source.qty,
+      };
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+  };
+
   const renderMultiItemRows = (
     mode: 'in' | 'bonan' | 'adjust',
     lines: LineDraft[],
@@ -734,19 +977,30 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 <ClayButton
                   variant="mint"
                   onClick={() => setScanTarget({ mode, lineId: line.id })}
-                  className="min-h-[42px] px-3 text-xs"
+                  className="min-h-[44px] px-3 text-xs"
                 >
-                  <QrCode className="h-4 w-4" />
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
                   Scan Label Material QR
                 </ClayButton>
+                <button
+                  type="button"
+                  onClick={() => duplicateLine(setLines, line.id)}
+                  className="flex h-11 min-w-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#A7D7C5] bg-white px-3 text-xs font-bold text-[#0B5E3B] transition-colors hover:bg-[#E8F6F0] active:bg-[#D4EFE4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B5E3B]"
+                  aria-label={`Duplikat baris material #${idx + 1}`}
+                  title="Duplikat baris material"
+                >
+                  <Copy className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Duplikat</span>
+                </button>
                 {lines.length > 1 && (
                   <button
                     type="button"
                     onClick={() => setLines((prev) => prev.filter((x) => x.id !== line.id))}
-                    className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FDECEC] text-[#C62828]"
-                    aria-label="Hapus baris"
+                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl bg-[#FDECEC] text-[#C62828] transition-colors hover:bg-[#FAD4D4] active:bg-[#F5B7B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C62828]"
+                    aria-label={`Hapus baris material #${idx + 1}`}
+                    title="Hapus baris material"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -859,7 +1113,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         fullWidth
         onClick={() => setLines((prev) => [...prev, makeEmptyLine('')])}
       >
-        <Plus className="h-4 w-4" />
+        <Plus className="h-4 w-4" aria-hidden="true" />
         Tambahkan Material
       </ClayButton>
     </div>
@@ -983,6 +1237,100 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       {/* 2. BONAN (Pengganti Kurangi) */}
       {tab === 'OUT' && (
         <ClayCard className="space-y-4">
+          {bonanDraftRestored && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2E7D32]/30 bg-[#E8F6F0] px-3.5 py-2.5 text-xs text-[#0B5E3B]">
+              <div className="flex items-center gap-2">
+                <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="font-bold">Draft Bonan terakhir dipulihkan otomatis.</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleArchiveCurrentBonan}
+                  className="min-h-[36px] rounded-xl bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0B5E3B] shadow-2xs"
+                >
+                  Arsipkan &amp; Baru
+                </button>
+                <button
+                  type="button"
+                  onClick={resetBonanForm}
+                  className="min-h-[36px] rounded-xl bg-[#FDECEC] px-2.5 py-1 text-[11px] font-extrabold text-[#C62828]"
+                >
+                  Reset Form
+                </button>
+              </div>
+            </div>
+          )}
+
+          {archivedBonans.length > 0 && (
+            <div className="rounded-2xl border border-[#A7D7C5]/70 bg-[#F5FBF8] px-3.5 py-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setArchiveListOpen((v) => !v)}
+                  className="flex min-h-[36px] items-center gap-2 font-extrabold text-[#0B5E3B]"
+                >
+                  <Archive className="h-4 w-4" aria-hidden="true" />
+                  Arsip Bonan Tersimpan ({archivedBonans.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArchiveListOpen((v) => !v)}
+                  className="min-h-[36px] rounded-xl bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0B5E3B]"
+                >
+                  {archiveListOpen ? 'Tutup' : 'Lihat Arsip'}
+                </button>
+              </div>
+              {archiveListOpen && (
+                <div className="mt-2.5 space-y-2 border-t border-[#A7D7C5]/50 pt-2.5">
+                  {archivedBonans.map((arc) => {
+                    const itemCount = arc.lines.filter((l) => l.materialId).length || arc.lines.length;
+                    const savedLabel = new Date(arc.savedAt).toLocaleString('id-ID', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+                    return (
+                      <div
+                        key={arc.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 shadow-2xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-extrabold text-[#0B5E3B]">
+                            {arc.editingBonanNo ? `Edit ${arc.editingBonanNo}` : arc.bonanNo || 'Draft Bonan'}
+                            {arc.receiver ? ` • ${arc.receiver}` : ''}
+                            {arc.noMesin ? ` • Mesin: ${arc.noMesin}` : ''}
+                          </p>
+                          <p className="text-[11px] text-[#4C6B5D]">
+                            {itemCount} baris material • Disimpan {savedLabel}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreArchivedBonan(arc)}
+                            className="min-h-[36px] rounded-lg bg-[#E8F6F0] px-2.5 py-1 text-[11px] font-extrabold text-[#0B5E3B]"
+                          >
+                            Pulihkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeBonanArchive(arc.id)}
+                            aria-label="Hapus arsip bonan"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#FDECEC] text-[#C62828]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {editingBonanNo ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F59E0B]/50 bg-[#FFF5D9] px-4 py-3 text-xs text-[#7A4B00]">
               <div>
@@ -1082,15 +1430,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               if (!res.ok) setFeedback({ ok: false, msg: res.error || 'Gagal menyimpan Bonan.' });
               else {
                 const editedNo = editingBonanNo;
-                setEditingBonanNo(null);
-                setBonanLines([makeEmptyLine('')]);
-                setBonanNoMesin('');
-                setBonanSpk('');
-                setBonanDeptId('');
-                setBonanReceiver('');
-                setBonanPic('');
-                setBonanReason('');
-                void getNextBonanNumber().then(setBonanNo);
+                justSubmittedBonanRef.current = true;
+                if (activeArchiveId) removeBonanArchive(activeArchiveId);
+                resetBonanForm();
                 setFeedback({
                   ok: true,
                   msg: editedNo
@@ -1195,15 +1537,28 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               onChange={(e) => setBonanReason(e.target.value)}
             />
             {operatorReadonlyBanner()}
-            <ClayButton type="submit" variant="dark" fullWidth size="lg" disabled={submitting}>
-              {submitting
-                ? editingBonanNo
-                  ? 'Menyimpan Perubahan...'
-                  : 'Menyimpan Bonan...'
-                : editingBonanNo
-                ? `Simpan Perubahan Bonan ${editingBonanNo}`
-                : 'Simpan Transaksi Bonan'}
-            </ClayButton>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <ClayButton
+                type="button"
+                variant="mint"
+                size="lg"
+                onClick={handleArchiveCurrentBonan}
+                disabled={submitting}
+                className="sm:w-48"
+              >
+                <Archive className="h-4 w-4" aria-hidden="true" />
+                Arsipkan Draft
+              </ClayButton>
+              <ClayButton type="submit" variant="dark" fullWidth size="lg" disabled={submitting}>
+                {submitting
+                  ? editingBonanNo
+                    ? 'Menyimpan Perubahan...'
+                    : 'Menyimpan Bonan...'
+                  : editingBonanNo
+                  ? `Simpan Perubahan Bonan ${editingBonanNo}`
+                  : 'Simpan Transaksi Bonan'}
+              </ClayButton>
+            </div>
           </form>
         </ClayCard>
       )}

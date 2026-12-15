@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Heart, MapPin, Minus, Package, Pencil, Plus, Save, Tag, X } from 'lucide-react';
+import { ArrowLeftRight, Heart, MapPin, Minus, Package, Pencil, Plus, Save, Tag, Trash2, X } from 'lucide-react';
 import { useInvora } from '../lib/store';
 import type { Material, StockRecord, TxType } from '../types/invora';
 import { ClayButton } from './clay/ClayButton';
@@ -39,6 +39,7 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
     getMaterialStockRows,
     getMaterialJalurStocks,
     editStockCard,
+    deleteStockCard,
     confirmAction,
     notify,
   } = useInvora();
@@ -50,6 +51,7 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   const [editQty, setEditQty] = useState('');
   const [editReason, setEditReason] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingStockId, setDeletingStockId] = useState<string | null>(null);
 
   const rackOptions = useMemo<SearchSelectOption[]>(
     () =>
@@ -96,6 +98,45 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
   if (!material) return null;
 
   const canEditStock = Boolean(currentUser) && (pageAccess.binloc === 'full' || pageAccess.transactions === 'full');
+  const canDeleteJalurStock = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.role === 'pengawas'));
+
+  const handleDeleteStockRow = async (
+    stock: StockRecord,
+    rackCode: string,
+    storlocCode: string
+  ) => {
+    const ok = await confirmAction({
+      title: 'Hapus Stok Jalur pada Rak?',
+      message: `Hapus stok jalur ${material.code} di Rak ${rackCode} (${storlocCode} • ${stock.plant_code}) dengan qty ${stock.qty} ${material.unit}? Rak lain tidak akan terhapus.`,
+      confirmLabel: 'Ya, Hapus',
+      danger: true,
+    });
+    if (!ok) return;
+
+    setDeletingStockId(stock.id);
+    const res = await deleteStockCard(stock.id);
+    setDeletingStockId(null);
+
+    if (!res.ok) {
+      notify({
+        type: 'error',
+        title: 'Hapus Stok Jalur Gagal',
+        message: res.error || 'Gagal menghapus stok jalur.',
+        prominent: true,
+      });
+      return;
+    }
+
+    if (editingStockId === stock.id) {
+      setEditingStockId(null);
+    }
+    notify({
+      type: 'success',
+      title: 'Stok Jalur Dihapus',
+      message: `Stok jalur ${material.code} di Rak ${rackCode} (${storlocCode} • ${stock.plant_code}) berhasil dihapus.`,
+      prominent: true,
+    });
+  };
 
   const startEditStock = (stock: StockRecord) => {
     setEditingStockId(stock.id);
@@ -352,14 +393,28 @@ export const MaterialDetailModal: React.FC<MaterialDetailModalProps> = ({
                             type="button"
                             onClick={() => (isEditing ? setEditingStockId(null) : startEditStock(stock))}
                             aria-label={`Edit kartu stok rak ${rack?.code ?? '-'}`}
-                            className={`flex min-h-[38px] items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
+                            className={`flex min-h-[44px] cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
                               isEditing
                                 ? 'bg-[#0B5E3B] text-white'
                                 : 'bg-[#E8F6F0] text-[#0B5E3B] hover:bg-[#D4EFE4]'
                             }`}
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                             Edit
+                          </button>
+                        )}
+                        {canDeleteJalurStock && (
+                          <button
+                            type="button"
+                            disabled={deletingStockId === stock.id}
+                            onClick={() =>
+                              void handleDeleteStockRow(stock, rack?.code ?? '-', storloc?.code ?? '-')
+                            }
+                            aria-label={`Hapus stok jalur rak ${rack?.code ?? '-'}`}
+                            title={`Hapus stok jalur rak ${rack?.code ?? '-'}`}
+                            className="flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-xl bg-[#FDECEC] text-[#C62828] transition-colors hover:bg-[#F9D6D6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C62828] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
                         )}
                       </div>

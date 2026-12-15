@@ -103,7 +103,7 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
   }, [open]);
 
   return (
-    <div ref={wrapperRef} className="relative space-y-1.5">
+    <div ref={wrapperRef} className="relative min-w-0 w-full space-y-1.5">
       {label && (
         <label htmlFor={fieldId} className="block text-xs font-bold uppercase tracking-wide text-[#0B5E3B]">
           {label}
@@ -118,11 +118,11 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`clay-input flex w-full items-center justify-between gap-2 text-left ${
+        className={`clay-input flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden text-left ${
           disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
         }`}
       >
-        <span className={`truncate text-sm ${selected ? 'font-bold text-[#0B5E3B]' : 'font-medium text-[#4C6B5D]'}`}>
+        <span className={`min-w-0 flex-1 truncate text-sm ${selected ? 'font-bold text-[#0B5E3B]' : 'font-medium text-[#4C6B5D]'}`}>
           {selected ? selected.label : placeholder}
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -179,10 +179,10 @@ export const ClaySearchSelect: React.FC<ClaySearchSelectProps> = ({
                       isSelected ? 'bg-[#0B5E3B] text-white' : 'hover:bg-[#E8F6F0] text-[#0B5E3B]'
                     }`}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-extrabold">{opt.label}</p>
                       {opt.sublabel && (
-                        <p className={`truncate text-[11px] ${isSelected ? 'text-[#D4EFE4]' : 'text-[#4C6B5D]'}`}>
+                        <p className={`break-words text-[11px] leading-snug ${isSelected ? 'text-[#D4EFE4]' : 'text-[#4C6B5D]'}`}>
                           {opt.sublabel}
                         </p>
                       )}

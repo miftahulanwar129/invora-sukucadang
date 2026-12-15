@@ -26,6 +26,9 @@ export interface SyncQueueItem {
   method: 'POST';
   payloadJson: string;
   createdAt: string;
+  lastError?: string | null;
+  lastAttemptAt?: string | null;
+  retryCount?: number;
 }
 
 export interface RecentSearchItem {

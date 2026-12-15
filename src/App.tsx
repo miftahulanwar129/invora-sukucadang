@@ -1,9 +1,11 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { Moon, RefreshCw, Sun, X } from 'lucide-react';
 import { BottomNav, type NavTab } from './components/clay/BottomNav';
+import { ClayButton } from './components/clay/ClayButton';
 import { GooeyNotification } from './components/clay/GooeyNotification';
 import { ForcePasswordModal } from './components/ForcePasswordModal';
 import { MaterialDetailModal } from './components/MaterialDetailModal';
+import { OfflineQueuePanel } from './components/OfflineQueuePanel';
 import { RackDetailModal } from './components/RackDetailModal';
 import { ScannerModal } from './components/ScannerModal';
 import { InvoraProvider, useInvora } from './lib/store';
@@ -36,9 +38,10 @@ const PageSkeleton: React.FC = () => (
 );
 
 const InvoraShell: React.FC = () => {
-  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme, isOnline, backendMode, pendingSyncCount, notify } = useInvora();
+  const { isReady, role, currentUser, pageAccess, materials, racks, theme, toggleTheme, isOnline, isSyncing, backendMode, pendingSyncCount, syncNow, notify } = useInvora();
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
   const [activeRackId, setActiveRackId] = useState<string | null>(null);
 
@@ -242,22 +245,30 @@ const InvoraShell: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
-                isOnline && backendMode === 'cloudflare-d1'
-                  ? 'bg-[#E8F6F0] text-[#0B5E3B]'
-                  : 'bg-[#FFF5D9] text-[#7A4B00]'
+            <button
+              type="button"
+              onClick={() => setSyncModalOpen(true)}
+              aria-label="Buka panel sinkronisasi dan antrean lokal"
+              className={`inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-[11px] font-extrabold active:scale-95 ${
+                pendingSyncCount > 0
+                  ? 'bg-[#FFF5D9] text-[#7A4B00] ring-1 ring-amber-400/70'
+                  : isOnline && backendMode === 'cloudflare-d1'
+                    ? 'bg-[#E8F6F0] text-[#0B5E3B]'
+                    : 'bg-[#FFF5D9] text-[#7A4B00]'
               }`}
             >
-              <span
+              <RefreshCw
                 aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
-                  isOnline && backendMode === 'cloudflare-d1' ? 'bg-[#2E7D32]' : 'bg-[#B45309]'
-                }`}
+                className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
               />
-              {isOnline && backendMode === 'cloudflare-d1' ? 'D1 Online' : 'Lokal'}
-              {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
-            </span>
+              <span>
+                {pendingSyncCount > 0
+                  ? `Antrean (${pendingSyncCount})`
+                  : isOnline && backendMode === 'cloudflare-d1'
+                    ? 'Sinkron'
+                    : 'Lokal'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={toggleTheme}
@@ -342,8 +353,20 @@ const InvoraShell: React.FC = () => {
       <ScannerModal
         open={scannerOpen}
         onClose={closeScanner}
-        onOpenMaterial={openMaterial}
-        onOpenRack={openRack}
+        onOpenMaterial={(id) => {
+          setActiveTab('binloc');
+          setScannerOpen(false);
+          setActiveRackId(null);
+          setActiveMaterialId(id);
+          pushNavState({ tab: 'binloc', materialId: id });
+        }}
+        onOpenRack={(id) => {
+          setActiveTab('binloc');
+          setScannerOpen(false);
+          setActiveMaterialId(null);
+          setActiveRackId(id);
+          pushNavState({ tab: 'binloc', rackId: id });
+        }}
       />
 
       <MaterialDetailModal
@@ -359,6 +382,83 @@ const InvoraShell: React.FC = () => {
         onClose={closeRack}
         onSelectMaterial={openMaterial}
       />
+
+      {/* Tombol Sinkronisasi Global untuk Desktop (selalu tersedia di halaman manapun) */}
+      <div className="no-print fixed bottom-5 right-6 z-40 hidden lg:flex">
+        <button
+          type="button"
+          onClick={() => setSyncModalOpen(true)}
+          className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold shadow-lg transition hover:scale-[1.02] active:scale-95 ${
+            pendingSyncCount > 0
+              ? 'bg-amber-500 text-white ring-2 ring-amber-300/80'
+              : isOnline && backendMode === 'cloudflare-d1'
+                ? 'bg-[#0B5E3B] text-white'
+                : 'bg-[#7A4B00] text-white'
+          }`}
+          title="Sinkronisasi & Antrean Transaksi Lokal"
+        >
+          <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
+          <span>
+            {pendingSyncCount > 0
+              ? `Sinkronisasi (${pendingSyncCount} Lokal)`
+              : isSyncing
+                ? 'Menyinkronkan...'
+                : 'Sinkronisasi D1'}
+          </span>
+        </button>
+      </div>
+
+      {/* Modal Sinkronisasi & Antrean Lokal Global */}
+      {syncModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setSyncModalOpen(false)}
+        >
+          <div
+            className="clay-card max-h-[85vh] w-full max-w-2xl overflow-y-auto p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#0B5E3B]">
+                  Sinkronisasi &amp; Antrean Lokal
+                </h2>
+                <p className="text-xs text-[#4C6B5D]">
+                  Status:{' '}
+                  <strong>
+                    {isOnline && backendMode === 'cloudflare-d1'
+                      ? 'Terhubung ke Cloudflare D1'
+                      : isOnline
+                        ? 'Online (Mode Lokal)'
+                        : 'Offline'}
+                  </strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <ClayButton
+                  variant="white"
+                  size="sm"
+                  disabled={!isOnline || isSyncing}
+                  onClick={() => void syncNow()}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>{isSyncing ? 'Sinkron...' : 'Sinkronkan D1'}</span>
+                </ClayButton>
+                <button
+                  type="button"
+                  onClick={() => setSyncModalOpen(false)}
+                  aria-label="Tutup modal sinkronisasi"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E8F6F0] text-[#0B5E3B] hover:bg-[#D4EFE4]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <OfflineQueuePanel />
+          </div>
+        </div>
+      )}
 
       <ForcePasswordModal />
     </div>
